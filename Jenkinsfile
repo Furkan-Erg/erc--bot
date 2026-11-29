@@ -39,7 +39,9 @@ pipeline {
 
                     # Her build'in bıraktığı eski imajları temizle ki disk dolmasın: askıda kalan katmanlar ve son 3
                     # dışındaki ercu-bot:<build no> etiketleri. Başarısız olursa deploy'u bozmasın.
-                    docker image prune -f || true
+                    # prune yalnız bu projenin imajlarına (Dockerfile'daki LABEL) dokunur; sunucu ortak, öteki
+                    # projelerin (erg-web, portfolio…) askıdaki imajları silinmez.
+                    docker image prune -f --filter label=project=ercu-bot || true
                     docker images ercu-bot --format '{{.Tag}}' | grep -E '^[0-9]+$' | sort -rn | tail -n +4 | xargs -r -I{} docker rmi ercu-bot:{} || true
                 '''
             }

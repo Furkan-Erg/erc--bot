@@ -1,4 +1,6 @@
 FROM node:20-alpine
+# Jenkinsfile'daki imaj temizliği yalnız bu etiketli imajlara dokunur (sunucudaki öteki projelerinkine değil).
+LABEL project=ercu-bot
 
 RUN apk add --no-cache python3 make g++ cairo-dev pango-dev jpeg-dev giflib-dev pixman-dev \
     fontconfig ttf-dejavu font-noto py3-pip
