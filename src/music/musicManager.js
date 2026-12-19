@@ -306,11 +306,25 @@ function calinanlaraEkle(state, track) {
 }
 
 // YouTube'dan şarkı akışını başlatır ve ilk verinin geldiğini doğrular. İlk veri gelmezse (yt-dlp takıldı ya da
-// veri vermeden kapandı) bir kez daha dener; böylece geçici bir sorun şarkıyı atlatmaz. Başlatma sırasında şarkı
-// atlandı/durduruldu ise `null` döner. Yeniden deneme sonuç vermezse hata fırlatır (sebep mesajında).
+// veri vermeden kapandı) bir kez daha dener; böylece geçici bir sorun şarkıyı atlatmaz. YouTube bot doğrulaması
+// isterse şarkı en fazla 3 kez, her seferinde başka bir YouTube oynatıcısıyla yeniden istenir. Başlatma sırasında
+// şarkı atlandı/durduruldu ise `null` döner. Yeniden deneme sonuç vermezse hata fırlatır (sebep mesajında).
 async function akisBaslat(state, next, guildId) {
-  let sonHata = null;
-  for (let deneme = 1; deneme <= AKIS_DENEME; deneme++) {
+  let dogrulamaHatasi = null;
+  let istemci = null;
+  let yedekSayisi = 0;
+  // Denemeler tek mesajda gösterilir, sonuç belli olunca silinir.
+  let not = null;
+  const notYaz = (yazi) => {
+    const onceki = not;
+    not = (async () => {
+      const mesaj = await onceki;
+      return mesaj ? mesaj.edit(yazi) : state.textChannel.send(yazi);
+    })().catch(() => null);
+  };
+  const notSil = () => not?.then((mesaj) => mesaj?.delete()).catch(() => {});
+
+  for (let deneme = 1; ; deneme++) {
     let basladi = false;
     let baslangicHatasi = null;
     const { stream, kill, stderrSon, kapandi } = ytdlp.createStream(next.url, (err) => {
@@ -327,7 +341,7 @@ async function akisBaslat(state, next, guildId) {
       if (state.current === next) {
         state.textChannel.send(`⚠️ **${next.title}** çekilemedi: ${ytdlp.kisaHata(err)}.`).catch(() => {});
       }
-    });
+    }, istemci);
     state.killStream = kill;
 
     try {
@@ -340,21 +354,34 @@ async function akisBaslat(state, next, guildId) {
         throw baslangicHatasi ?? new Error(stderrSon() || 'akış veri vermeden kapandı');
       }
       basladi = true;
+      notSil();
       return { ...sonuc, kill };
     } catch (err) {
       kill();
       // Zaman aşımında süreç öldürüldüğü için onError çağrılmaz; sebep stderr'den alınır.
-      sonHata = baslangicHatasi ?? (stderrSon() ? new Error(`${err.message}: ${stderrSon()}`) : err);
+      const hata = baslangicHatasi ?? (stderrSon() ? new Error(`${err.message}: ${stderrSon()}`) : err);
 
       // Başlatma sırasında şarkı atlandı ya da durduruldu: hata değil, vazgeçildi.
-      if (getState(guildId) !== state || state.current !== next || state.skipRequested) return null;
-      if (deneme === AKIS_DENEME || !ytdlp.yenidenDenenebilirMi(sonHata)) throw sonHata;
+      if (getState(guildId) !== state || state.current !== next || state.skipRequested) {
+        notSil();
+        return null;
+      }
+      if (ytdlp.dogrulamaHatasiMi(hata)) dogrulamaHatasi ??= hata;
+      // Doğrulama bir kez istendiyse sonraki hata ne olursa olsun kalan oynatıcılar da denenir.
+      if (dogrulamaHatasi) istemci = ytdlp.YEDEK_ISTEMCILER[yedekSayisi++];
+      if (dogrulamaHatasi ? !istemci : deneme >= AKIS_DENEME || !ytdlp.yenidenDenenebilirMi(hata)) {
+        notSil();
+        throw dogrulamaHatasi ?? hata;
+      }
 
-      logger.warn(`Şarkı başlatılamadı, yeniden deneniyor (${deneme}/${AKIS_DENEME}) [${next.title}]: ${sonHata.message}`);
-      state.textChannel.send(`⏳ **${next.title}** hazırlanırken takıldı, bir kez daha deniyorum…`).catch(() => {});
+      logger.warn(`Şarkı başlatılamadı, yeniden deneniyor${istemci ? ` (oynatıcı: ${istemci})` : ''} [${next.title}]: ${hata.message}`);
+      notYaz(
+        istemci
+          ? `⏳ YouTube **${next.title}** için doğrulama istedi, yeniden deniyorum (${yedekSayisi}/${ytdlp.YEDEK_ISTEMCILER.length})…`
+          : `⏳ **${next.title}** hazırlanırken takıldı, bir kez daha deniyorum…`
+      );
     }
   }
-  throw sonHata;
 }
 
 async function playNext(guildId) {
