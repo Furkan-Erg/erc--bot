@@ -1,6 +1,7 @@
 const { SlashCommandBuilder } = require('discord.js');
 const { infoEmbed, warnEmbed, errorEmbed } = require('../../utils/embeds');
 const musicManager = require('../../music/musicManager');
+const { ayniKanaldaMi } = require('../../utils/permissions');
 
 const MOD_ETIKETLERI = {
   kapali: '➡️ Döngü kapalı',
@@ -17,6 +18,11 @@ module.exports = {
     const state = musicManager.getState(interaction.guildId);
     if (!state) {
       await interaction.reply({ embeds: [warnEmbed('Şu an çalan bir şey yok ki döngüye sokayım.')] });
+      return;
+    }
+
+    if (!ayniKanaldaMi(interaction)) {
+      await interaction.reply({ embeds: [warnEmbed('Bunun için botla aynı sesli kanalda olman lazım.')], ephemeral: true });
       return;
     }
 

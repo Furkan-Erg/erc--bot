@@ -557,7 +557,8 @@ function skip(guildId) {
   const state = getState(guildId);
   if (!state) return;
   state.skipRequested = true;
-  state.player.stop();
+  // Normal stop() önce birkaç sessiz kare çalar; duraklatılmış oynatıcı kare işlemediği için hiç durmuyordu.
+  state.player.stop(panel.duraklatilmis(state));
   // Şarkı henüz çalmıyorsa (yt-dlp ilk veriyi bekliyor) player boşta olduğu için stop() etkisiz kalıyordu ve
   // bayrak ancak 45 sn sonra okunuyordu. Akışı kesmek, bekleyen başlatmanın hemen vazgeçmesini sağlar.
   state.killStream?.();
