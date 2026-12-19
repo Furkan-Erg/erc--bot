@@ -2,20 +2,28 @@ const { SlashCommandBuilder } = require('discord.js');
 const remindersRepo = require('../../database/repositories/remindersRepo');
 const { successEmbed, errorEmbed } = require('../../utils/embeds');
 
-const UNIT_MS = { s: 1000, m: 60_000, h: 3_600_000, d: 86_400_000 };
+const SN = 1000;
+const DK = 60 * SN;
+const SAAT = 60 * DK;
+const GUN = 24 * SAAT;
+const UNIT_MS = {
+  s: SN, sn: SN, sec: SN, saniye: SN,
+  m: DK, dk: DK, min: DK, dakika: DK,
+  h: SAAT, sa: SAAT, saat: SAAT,
+  d: GUN, g: GUN, gün: GUN, gun: GUN,
+};
 
+// Tamamı "sayı + birim" çiftlerinden oluşmayan süre reddedilir: "10dk" eskiden "10d" sanılıp 10 gün oluyordu.
 function parseDuration(input) {
-  const regex = /(\d+)\s*(s|m|h|d)/gi;
-  let match;
+  const metin = input.toLowerCase();
+  if (!/^(\s*\d+\s*[a-zü]+)+\s*$/.test(metin)) return null;
+
   let totalMs = 0;
-  let matched = false;
-
-  while ((match = regex.exec(input)) !== null) {
-    matched = true;
-    totalMs += parseInt(match[1], 10) * UNIT_MS[match[2].toLowerCase()];
+  for (const [, sayi, birim] of metin.matchAll(/(\d+)\s*([a-zü]+)/g)) {
+    if (!Object.hasOwn(UNIT_MS, birim)) return null;
+    totalMs += Number(sayi) * UNIT_MS[birim];
   }
-
-  return matched ? totalMs : null;
+  return totalMs;
 }
 
 module.exports = {
@@ -23,7 +31,7 @@ module.exports = {
     .setName('remind')
     .setDescription('Bir hatırlatıcı kur.')
     .addStringOption((opt) =>
-      opt.setName('duration').setDescription('örn. 10m, 1h30m, 2d').setRequired(true)
+      opt.setName('duration').setDescription('örn. 10dk, 1saat30dk, 2gün').setRequired(true)
     )
     .addStringOption((opt) => opt.setName('message').setDescription('Ne hakkında hatırlatılacaksın').setRequired(true)),
   async execute(interaction) {
@@ -33,7 +41,7 @@ module.exports = {
     const durationMs = parseDuration(durationInput);
     if (!durationMs || durationMs <= 0) {
       await interaction.reply({
-        embeds: [errorEmbed('Geçersiz süre. `10m`, `1h30m` ya da `2d` gibi bir format kullan.')],
+        embeds: [errorEmbed('Geçersiz süre. `10dk`, `1saat30dk` ya da `2gün` gibi bir format kullan.')],
         ephemeral: true,
       });
       return;

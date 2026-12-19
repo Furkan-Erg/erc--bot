@@ -1,6 +1,15 @@
 const { SlashCommandBuilder } = require('discord.js');
 const { infoEmbed } = require('../../utils/embeds');
 
+// Embed alanı en fazla 1024 karakter; bir rol etiketi boşlukla birlikte en çok 25 karakter.
+const GOSTERILECEK_ROL = 40;
+
+function rolMetni(member) {
+  const roller = member?.roles.cache.map((r) => r.toString()) ?? [];
+  const fazla = roller.length - GOSTERILECEK_ROL;
+  return roller.slice(0, GOSTERILECEK_ROL).join(' ') + (fazla > 0 ? ` …ve **${fazla}** rol daha` : '') || 'Yok';
+}
+
 module.exports = {
   data: new SlashCommandBuilder()
     .setName('userinfo')
@@ -18,7 +27,7 @@ module.exports = {
         member
           ? { name: 'Sunucuya katılma', value: `<t:${Math.floor(member.joinedTimestamp / 1000)}:F>` }
           : { name: 'Sunucuya katılma', value: 'Bu sunucuda değil' },
-        member ? { name: 'Roller', value: member.roles.cache.map((r) => r.toString()).join(' ') || 'Yok' } : { name: 'Roller', value: 'Yok' }
+        { name: 'Roller', value: rolMetni(member) }
       );
 
     await interaction.reply({ embeds: [embed] });
