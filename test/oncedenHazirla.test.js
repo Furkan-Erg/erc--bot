@@ -41,7 +41,8 @@ afterEach(() => musicManager.stop('g'));
 async function baslat(t, adlar, davranis = {}) {
   const istekler = [];
   const yazilar = [];
-  t.mock.method(ytdlp, 'createStream', (adres, onError, _istemci, arkaPlan) => {
+  t.mock.method(ytdlp, 'createStream', (adres, onError, istemci, arkaPlan) => {
+    if (istemci === ytdlp.HIZLI_ISTEMCI) return { stream: Readable.from([], { objectMode: false }), kill() {}, stderrSon: () => 'hızlı yol yok', kapandi: Promise.resolve() }; // bkz. hizliAcilis.test.js
     const ad = adres.at(-1);
     const stream = new PassThrough();
     const istek = { ad, arkaPlan: Boolean(arkaPlan), olduruldu: false, ver() { stream.bytesRead = SES.length; stream.write(SES); setTimeout(() => stream.end(), 30); } };

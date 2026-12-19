@@ -16,6 +16,7 @@ async function cal(t, sonuclar, atla = false) {
   const denenen = [];
   const mesajlar = [];
   t.mock.method(ytdlp, 'createStream', (_url, onError, istemci) => {
+    if (istemci === ytdlp.HIZLI_ISTEMCI) return { stream: Readable.from([], { objectMode: false }), kill() {}, stderrSon: () => 'hızlı yol yok', kapandi: Promise.resolve() }; // bkz. hizliAcilis.test.js
     const hata = sonuclar[denenen.push(istemci) - 1];
     if (atla) musicManager.skip('g');
     if (hata) onError(new Error(hata));
