@@ -51,7 +51,9 @@ function baseArgs({ playlist = false, istemci = null } = {}) {
   if (cerezVar()) {
     const kopya = path.join(os.tmpdir(), `ercu-bot-cookies-${process.pid}-${++kopyaSayaci}.txt`);
     try {
-      fs.copyFileSync(COOKIES_SRC, kopya);
+      // copyFileSync değil: o, kaynağın sahibini de (sunucuda uid 1000) kopyaya taşıyor; /tmp'de başkasına ait dosyaya
+      // root bile yazamadığı için (fs.protected_regular) yt-dlp çıkarken "Permission denied" ile düşüyordu.
+      fs.writeFileSync(kopya, fs.readFileSync(COOKIES_SRC), { mode: 0o600 });
       args.push('--cookies', kopya);
       temizle = () => fs.rm(kopya, { force: true }, () => {});
     } catch {
