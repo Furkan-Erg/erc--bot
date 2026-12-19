@@ -11,7 +11,7 @@ const {
   demuxProbe,
   StreamType,
 } = require('@discordjs/voice');
-const { PermissionFlagsBits } = require('discord.js');
+const { PermissionFlagsBits, Routes } = require('discord.js');
 const ytdlp = require('./ytdlp');
 const panel = require('./panel');
 const kalite = require('./kalite');
@@ -67,12 +67,24 @@ function agAsamasi(connection) {
   return `ağ aşaması: ${asama}, ses sunucusu: ${durum.connectionOptions?.endpoint ?? 'bilinmiyor'}`;
 }
 
+// Ses kanalının adının altında çalan şarkıyı gösterir. İzin verilmediyse sessizce atlanır, müzik etkilenmez.
+function kanalDurumuYaz(state, yazi) {
+  const kanal = yazi ? state.voiceChannel : state.durumKanali;
+  state.durumKanali = null;
+  if (!kanal?.client?.rest || !kanal.permissionsFor(kanal.guild.members.me)?.has(PermissionFlagsBits.SetVoiceChannelStatus)) return;
+  if (yazi) state.durumKanali = kanal;
+  kanal.client.rest
+    .put(Routes.channelVoiceStatus(kanal.id), { body: { status: yazi } })
+    .catch((err) => logger.warn(`Ses kanalının durumu yazılamadı: ${err.message}`));
+}
+
 // Panel mesajı hep en altta dursun diye şarkı değişince eskisi silinip yenisi gönderiliyor.
 async function sendPanel(state) {
   const eski = state.panelMessage;
   state.panelMessage = null;
   if (eski) await eski.delete().catch(() => {});
   if (!state.current) return;
+  kanalDurumuYaz(state, `♪ ${state.current.title}`.slice(0, 200));
 
   try {
     state.panelMessage = await state.textChannel.send(panel.build(state));
@@ -124,6 +136,7 @@ function destroyState(guildId) {
     state.seekDurum = null;
   }
   bildir(guildId);
+  kanalDurumuYaz(state, null);
   removePanel(state);
   state.onbellek?.temizle();
   state.onbellek = null;
@@ -369,6 +382,8 @@ async function playNext(guildId) {
   if (!next) {
     state.current = null;
     bildir(guildId);
+    kanalDurumuYaz(state, null);
+    removePanel(state); // çalan yokken panelin düğmeleri işe yaramaz
     // Boşta beklerken paket önbelleği (≤20 MB) bellekte tutulmasın.
     state.onbellek?.temizle();
     state.onbellek = null;
@@ -387,6 +402,7 @@ async function playNext(guildId) {
   bildir(guildId);
   // Döngüde aynı şarkı nesnesi yeniden çalınıyor; önceki seek'in ofseti süre göstergesini bozmasın.
   next.seekOffsetMs = 0;
+  next.sarmaNotu = null;
   state.sonCalinan = next;
   calinanlaraEkle(state, next);
   state.killStream?.();
@@ -535,6 +551,7 @@ function createState(guild, voiceChannel, textChannel) {
     leaveTimer: null,
     queueBittiTimer: null,
     panelMessage: null,
+    durumKanali: null,
     onbellek: null,
     denenenBolgeler: [],
     sonBolge: null,
@@ -574,7 +591,7 @@ function enqueueMany(guild, voiceChannel, textChannel, tracks) {
     clearTimeout(state.queueBittiTimer);
     state.queueBittiTimer = null;
     playNext(guild.id);
-  } else bildir(guild.id);
+  } else refreshPanel(guild.id); // paneldeki sıra listesi hemen güncellensin
 
   return willStartImmediately;
 }
@@ -592,6 +609,20 @@ function skip(guildId) {
   // Şarkı henüz çalmıyorsa (yt-dlp ilk veriyi bekliyor) player boşta olduğu için stop() etkisiz kalıyordu ve
   // bayrak ancak 45 sn sonra okunuyordu. Akışı kesmek, bekleyen başlatmanın hemen vazgeçmesini sağlar.
   state.killStream?.();
+}
+
+// Panelin sıra listesinden seçilen şarkıya geçer, ondan öncekiler atlanır. Liste ekrandayken sıra değişmiş olabilir:
+// numara tutmuyorsa video kimliğiyle aranır, şarkı artık sırada değilse false döner.
+function siradanGec(guildId, sira, videoId) {
+  const state = getState(guildId);
+  if (!state?.current) return false;
+  const ayni = (t) => (ytdlp.videoIdOf(t?.url) ?? '') === videoId;
+  const yer = ayni(state.queue[sira]) ? sira : state.queue.findIndex(ayni);
+  if (yer < 0) return false;
+  const atlananlar = state.queue.splice(0, yer);
+  if (state.loop === 'kuyruk') state.queue.push(...atlananlar); // sıra tekrarında hiçbir şarkı kaybolmaz
+  skip(guildId);
+  return true;
 }
 
 // Oynatıcı zaten Idle'sa player.stop() hiçbir olay tetiklemiyor ve bot kanalda asılı kalıyordu;
@@ -743,6 +774,13 @@ function seekBy(guildId, delta) {
   });
 }
 
+// Çalan şarkının verilen saniyesine gider.
+function seekTo(guildId, saniye) {
+  const state = getState(guildId);
+  if (!state?.current) return Promise.resolve(false);
+  return seekBy(guildId, saniye - (state.seekDurum?.hedef ?? panel.elapsedSaniye(state)));
+}
+
 function setLoop(guildId, mod) {
   const state = getState(guildId);
   if (!state) return null;
@@ -811,11 +849,13 @@ module.exports = {
   enqueueMany,
   getState,
   skip,
+  siradanGec,
   stop,
   pause,
   resume,
   seek,
   seekBy,
+  seekTo,
   setLoop,
   toggleAutoplay,
   shuffle,

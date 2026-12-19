@@ -1,6 +1,9 @@
+const { AudioPlayerStatus } = require('@discordjs/voice');
 const logger = require('../utils/logger');
 const musicManager = require('../music/musicManager');
 const panel = require('../music/panel');
+const { duzMetin } = require('../music/kutu');
+const { videoIdOf } = require('../music/ytdlp');
 const site = require('../web/start');
 const { ActionRowBuilder, ButtonBuilder, ButtonStyle } = require('discord.js');
 const { ayniKanaldaMi } = require('../utils/permissions');
@@ -23,27 +26,30 @@ async function siteBaglantisiVer(interaction) {
     .catch(() => {});
 }
 
-// +/- adım butonlarıyla saniyeyi ileri/geri kaydırır; hedef negatife düşerse 0'a sabitlenir.
-async function seekAdimUygula(interaction, delta) {
-  const guildId = interaction.guildId;
-
-  await interaction.deferUpdate().catch(() => {});
-  try {
-    // Art arda tıklamalar musicManager içinde tek seek'e birleşiyor; hedef saniyeyi o hesaplıyor.
-    const basarili = await musicManager.seekBy(guildId, delta);
-    if (!basarili) {
-      await interaction.followUp({ content: 'Saniyeye gidilemedi.', ephemeral: true }).catch(() => {});
-    }
-  } catch (err) {
-    logger.error('Seek adımı işlenemedi', err);
-    await interaction.followUp({ content: 'Bir şeyler ters gitti.', ephemeral: true }).catch(() => {});
+// Çubuğa basınca açılan pencereden gelen "2:30" konumuna gider.
+async function konumaGit(interaction, state, videoId) {
+  if ((videoIdOf(state.current.url) ?? '') !== videoId) return uyar(interaction, 'Sen yazarken şarkı değişti.');
+  if (state.player.state.status === AudioPlayerStatus.Idle) return uyar(interaction, 'Şarkı daha hazırlanıyor, başlayınca tekrar dene.');
+  const saniye = panel.konumCoz(interaction.fields.getTextInputValue('an'));
+  if (saniye === null) return uyar(interaction, 'Anlayamadım, `2:30` gibi yaz.');
+  const { current } = state;
+  if (current.duration && saniye >= current.duration) {
+    return uyar(interaction, `Şarkı ${panel.sureMetni(current.duration)} sürüyor, daha erken bir yer yaz.`);
   }
+  await interaction.deferUpdate().catch(() => {});
+  const eskiNot = current.sarmaNotu;
+  current.sarmaNotu = `${duzMetin(interaction.user.username)} ${panel.sureMetni(saniye)} konumuna sardı.`;
+  if (await musicManager.seekTo(interaction.guildId, saniye)) return undefined;
+  current.sarmaNotu = eskiNot;
+  return interaction.followUp({ content: 'O konuma gidilemedi.', ephemeral: true }).catch(() => {});
 }
+
+const panelden = (i) => (i.isButton?.() || i.isStringSelectMenu?.() || i.isModalSubmit?.()) && i.customId.startsWith(panel.PREFIX);
 
 module.exports = {
   name: 'interactionCreate',
   async execute(interaction) {
-    if (!interaction.isButton() || !interaction.customId.startsWith(panel.PREFIX)) return;
+    if (!panelden(interaction)) return;
 
     const aksiyon = interaction.customId.slice(panel.PREFIX.length);
     const { guildId } = interaction;
@@ -62,19 +68,29 @@ module.exports = {
       return;
     }
 
-    if (aksiyon.startsWith('seek:')) {
-      const delta = Number(aksiyon.slice('seek:'.length));
-      await seekAdimUygula(interaction, delta);
-      return;
-    }
-
     try {
+      if (aksiyon.startsWith('konum:')) {
+        await konumaGit(interaction, state, aksiyon.slice('konum:'.length));
+        return;
+      }
       switch (aksiyon) {
         case 'playpause': {
           // Paneli musicManager kendisi güncelliyor; burada sadece tıklamayı onaylıyoruz.
           await interaction.deferUpdate().catch(() => {});
           if (panel.duraklatilmis(state)) musicManager.resume(guildId);
           else musicManager.pause(guildId);
+          return;
+        }
+        case 'konum':
+          await interaction.showModal(panel.konumPenceresi(state));
+          return;
+        case 'sira': {
+          const [sira, videoId] = interaction.values[0].split(/:(.*)/s);
+          if (!musicManager.siradanGec(guildId, Number(sira), videoId)) {
+            await uyar(interaction, 'O şarkı artık sırada değil.');
+            return;
+          }
+          await interaction.deferUpdate().catch(() => {});
           return;
         }
         case 'skip': {
@@ -104,13 +120,8 @@ module.exports = {
           await interaction.reply({ content: mesaj, ephemeral: true }).catch(() => {});
           return;
         }
-        case 'shuffle': {
-          const kalan = musicManager.shuffle(guildId);
-          await interaction.reply({ content: `🔀 Kuyruk karıştırıldı (${kalan} şarkı).`, ephemeral: true }).catch(() => {});
-          return;
-        }
         default:
-          await uyar(interaction, 'Bu butonu tanımıyorum.');
+          await uyar(interaction, 'Bu düğme eski bir panelden kalmış, `np` komutuyla yenisini getir.');
       }
     } catch (err) {
       logger.error(`Müzik paneli butonu işlenemedi: ${aksiyon}`, err);

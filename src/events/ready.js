@@ -75,6 +75,7 @@ module.exports = {
     client.user.setActivity(`${config.prefix}help`);
     // Ses takılmalarını görebilmek için ana thread duraksamaları (eşik aşılınca) log'a yazılır.
     require('../utils/gecikmeIzle').baslat();
+    require('../music/ikonlar').yukle(client.application);
     yarimKalanBahisleriIadeEt();
     startReminderPolling(client);
     startInflationScheduler();

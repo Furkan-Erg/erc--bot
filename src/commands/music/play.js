@@ -1,10 +1,13 @@
 const { SlashCommandBuilder, PermissionFlagsBits } = require('discord.js');
 const { getInfo, getPlaylist, kisaHata, MAX_PLAYLIST } = require('../../music/ytdlp');
-const { ara } = require('../../music/arama');
+const { duzMetin, notKutusu } = require('../../music/kutu');
+const { enYakinKutusu, sarkiAra, secimBekle } = require('../../music/sarkiSec');
 const config = require('../../config');
-const { errorEmbed, successEmbed, infoEmbed } = require('../../utils/embeds');
+const { errorEmbed } = require('../../utils/embeds');
 const musicManager = require('../../music/musicManager');
 const logger = require('../../utils/logger');
+
+const SECIM_SN = 15;
 
 function isYoutubeUrl(str) {
   return /^(https?:\/\/)?(www\.|m\.|music\.)?(youtube\.com|youtu\.be)\//i.test(str);
@@ -15,17 +18,20 @@ function isPlaylistUrl(str) {
   return /^(https?:\/\/)?(www\.|m\.|music\.)?youtube\.com\/playlist\?/i.test(str);
 }
 
-async function resolveTracks(query) {
-  if (isPlaylistUrl(query)) {
-    return getPlaylist(query);
+// Bağlantıdaki şarkı ya da liste. Adla arama sarkiSec.js'tedir.
+async function resolveTracks(url) {
+  return isPlaylistUrl(url) ? getPlaylist(url) : [await getInfo(url)];
+}
+
+function hataMetni(err) {
+  const mesaj = String(err?.message);
+  // Bot doğrulamasında "başka bir şey dene" yanıltıcı: hiçbir şarkı çekilemez, sebebi söylenir.
+  if (/Sign in to confirm you.?re not a bot/i.test(mesaj)) return `Şarkıyı çekemedim: ${kisaHata(err)}.`;
+  // Zaman aşımı "bulunamadı" demek değil: YouTube/yt-dlp o an cevap vermedi, tekrar denemek yeterli olabilir.
+  if (/cevap vermedi|timed out|timeout|ETIMEDOUT|ECONNRESET|killed/i.test(mesaj)) {
+    return 'YouTube şu an cevap vermedi, birkaç saniye sonra tekrar dene.';
   }
-  if (isYoutubeUrl(query)) {
-    return [await getInfo(query)];
-  }
-  // Arama ayrı thread'de (ana thread bloke olmasın), zaman aşımı korumalı.
-  const result = await ara(query);
-  const video = result.videos?.[0];
-  return video ? [{ url: video.url, title: video.title, duration: video.seconds || null }] : [];
+  return 'Şarkıyı bulamadım ya da çekemedim, başka bir şey dene.';
 }
 
 // Bu kanala şarkı eklenemiyorsa nedenini, eklenebiliyorsa null döndürür. Site de (web/botPlayer.js) bunu kullanır.
@@ -60,15 +66,46 @@ function sesEngeli(guild, voiceChannel) {
   return null;
 }
 
+/** Şarkıları sıraya ekler. `metin` kişiye gösterilecek sonuç, `hata` eklenemediyse true. */
+function sirayaEkle({ guild, voiceChannel, channel, user }, sarkilar) {
+  // Kişi şarkı seçerken kanaldan çıkmış ya da bot başka kanala geçmiş olabilir.
+  const engel = sesEngeli(guild, voiceChannel);
+  if (engel) return { hata: true, metin: engel };
+
+  let hemenBasladi;
+  try {
+    const tracks = sarkilar.map(({ url, title, duration }) => ({ url, title, duration, requestedBy: user.tag }));
+    hemenBasladi = musicManager.enqueueMany(guild, voiceChannel, channel, tracks);
+  } catch (err) {
+    // Sesli kanala bağlanma hatası (izin, bölge, kapasite) buradan görünür olsun.
+    logger.error(`Sesli kanala bağlanılamadı (#${voiceChannel.name}, sunucu: ${guild.name})`, err);
+    return { hata: true, metin: 'Sesli kanala bağlanamadım. İznim var mı bir bak.' };
+  }
+
+  const ad = duzMetin(sarkilar[0].title);
+  if (sarkilar.length > 1) return { metin: `📃 Playlistten **${sarkilar.length}** şarkı sıraya eklendi. İlki: **${ad}**` };
+  // Ses bağlantısı kurulup şarkı indirilmeden "çalıyor" demek yanıltıcıydı (bağlantı sorunlu olunca
+  // kullanıcı çalıyor sanıp bekliyordu). Çalmaya başlayınca müzik paneli ayrıca gönderiliyor.
+  return {
+    metin: hemenBasladi
+      ? `🎶 Hazırlanıyor: **${ad}**\nSes kanalına bağlanıp şarkı indirilince çalmaya başlayacak.`
+      : `➕ Sıraya attım kanka, biraz bekle: **${ad}**`,
+  };
+}
+
 module.exports = {
   sesEngeli,
+  sirayaEkle,
+  resolveTracks,
+  isYoutubeUrl,
+  hataMetni,
   data: new SlashCommandBuilder()
     .setName('play')
     .setDescription(`YouTube'dan şarkı çal. Şarkı adı, video linki ya da playlist linki (en fazla ${MAX_PLAYLIST} şarkı) verebilirsin.`)
     .addStringOption((opt) => opt.setName('sarki').setDescription('Şarkı adı, YouTube linki veya playlist linki').setRequired(true)),
   async execute(interaction) {
-    const voiceChannel = interaction.member?.voice?.channel;
-    const engel = sesEngeli(interaction.guild, voiceChannel);
+    const { guild, channel, user } = interaction;
+    const engel = sesEngeli(guild, interaction.member?.voice?.channel);
     if (engel) {
       await interaction.reply({ embeds: [errorEmbed(engel)], ephemeral: true });
       return;
@@ -76,65 +113,36 @@ module.exports = {
 
     const query = interaction.options.getString('sarki', true);
     await interaction.deferReply();
+    logger.info(`!play — sunucu: ${guild?.name}, kullanıcı: ${user.tag}, sorgu: "${query}"`);
 
-    logger.info(`!play — sunucu: ${interaction.guild?.name}, kullanıcı: ${interaction.user.tag}, sorgu: "${query}"`);
-
-    let tracks;
+    let sarkilar;
     const cozumlemeBas = Date.now();
     try {
-      tracks = await resolveTracks(query);
+      sarkilar = await (isYoutubeUrl(query) ? resolveTracks(query) : sarkiAra(query));
       logger.info(`!play çözümleme ${Date.now() - cozumlemeBas} ms (sorgu: "${query}")`);
     } catch (err) {
       // Hata yutulunca "çekemedim" mesajının sebebi loglarda görünmüyordu.
       logger.error(`Şarkı çözümlenemedi (sorgu: "${query}")`, err);
-      // Bot doğrulamasında "başka bir şey dene" yanıltıcı: hiçbir şarkı çekilemez, sebebi söylenir.
-      const bot = /Sign in to confirm you.?re not a bot/i.test(String(err?.message));
-      // Zaman aşımı "bulunamadı" demek değil: YouTube/yt-dlp o an cevap vermedi, tekrar denemek yeterli olabilir.
-      const zamanAsimi = /cevap vermedi|timed out|timeout|ETIMEDOUT|ECONNRESET|killed/i.test(String(err?.message));
-      let mesaj = 'Şarkıyı bulamadım ya da çekemedim, başka bir şey dene.';
-      if (bot) mesaj = `Şarkıyı çekemedim: ${kisaHata(err)}.`;
-      else if (zamanAsimi) mesaj = 'YouTube şu an cevap vermedi, birkaç saniye sonra tekrar dene.';
-      await interaction.editReply({ embeds: [errorEmbed(mesaj)] });
+      await interaction.editReply({ embeds: [errorEmbed(hataMetni(err))] });
       return;
     }
-
-    if (tracks.length === 0) {
+    if (sarkilar.length === 0) {
       await interaction.editReply({ embeds: [errorEmbed('Bu aramaya bir şey bulamadım.')] });
       return;
     }
 
-    const requestedBy = interaction.user.tag;
-    let startedImmediately;
-    try {
-      startedImmediately = musicManager.enqueueMany(
-        interaction.guild,
-        voiceChannel,
-        interaction.channel,
-        tracks.map((t) => ({ ...t, requestedBy }))
-      );
-    } catch (err) {
-      // Sesli kanala bağlanma hatası (izin, bölge, kapasite) buradan görünür olsun.
-      logger.error(`Sesli kanala bağlanılamadı (#${voiceChannel.name}, sunucu: ${interaction.guild?.name})`, err);
-      await interaction.editReply({ embeds: [errorEmbed('Sesli kanala bağlanamadım. İznim var mı bir bak.')] });
-      return;
+    // Bağlantı verildiyse ne istendiği belli, sorulmaz. Adla aramada seçim yapılmazsa ilk sonuç çalar.
+    if (!isYoutubeUrl(query)) {
+      const secim = await secimBekle(await interaction.editReply(enYakinKutusu(sarkilar, SECIM_SN)), user.id, SECIM_SN);
+      if (secim === 'vazgec') {
+        await interaction.editReply(notKutusu('Vazgeçildi.')).catch(() => {}); // mesaj silinmiş olabilir
+        return;
+      }
+      sarkilar = [sarkilar[secim === 'sure' ? 0 : secim]];
     }
 
-    if (tracks.length > 1) {
-      await interaction.editReply({
-        embeds: [successEmbed(`📃 Playlistten **${tracks.length}** şarkı sıraya eklendi. İlki: **${tracks[0].title}**`)],
-      });
-      return;
-    }
-
-    const { title } = tracks[0];
-    await interaction.editReply({
-      embeds: [
-        // Ses bağlantısı kurulup şarkı indirilmeden "çalıyor" demek yanıltıcıydı (bağlantı sorunlu olunca
-        // kullanıcı çalıyor sanıp bekliyordu). Çalmaya başlayınca müzik paneli ayrıca gönderiliyor.
-        startedImmediately
-          ? successEmbed(`🎶 Hazırlanıyor: **${title}**\nSes kanalına bağlanıp şarkı indirilince çalmaya başlayacak.`)
-          : infoEmbed(`➕ Sıraya attım kanka, biraz bekle: **${title}**`),
-      ],
-    });
+    // Seçim beklerken kişi başka kanala geçmiş olabilir; güncel kanalı okunur.
+    const sonuc = sirayaEkle({ guild, voiceChannel: interaction.member?.voice?.channel, channel, user }, sarkilar);
+    await interaction.editReply(notKutusu(sonuc.metin));
   },
 };

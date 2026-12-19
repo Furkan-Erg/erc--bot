@@ -1,33 +1,109 @@
-// Discord'daki müzik paneli: içeriği, site düğmesinin isteğe bağlı olması ve bağlantının yalnız basana gösterilmesi.
+// Discord'daki müzik paneli: içeriği, çubuktan sarma, sıradan seçme ve isteğe bağlı site düğmesi.
 process.env.DISCORD_TOKEN ||= 'test';
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const site = require('../src/web/start');
 const panel = require('../src/music/panel');
+const musicManager = require('../src/music/musicManager');
 const interactionCreate = require('../src/events/interactionCreate');
 
-const durum = (saniye, ek = {}) => ({
-  current: { title: 'Plastic Love', url: 'https://www.youtube.com/watch?v=aaaaaaaaaaa', duration: 100, requestedBy: 'pyo', seekOffsetMs: saniye * 1000, ...ek },
-  queue: [], loop: 'kapali', autoplay: false, player: { state: { status: 'playing', resource: { playbackDuration: 0 } } },
+const sarki = (id, ek = {}) => ({ title: `Şarkı ${id}`, url: `https://www.youtube.com/watch?v=${id.repeat(11)}`, duration: 100, requestedBy: 'pyo', ...ek });
+const durum = (saniye, ek = {}, queue = []) => ({
+  current: sarki('a', { seekOffsetMs: saniye * 1000, ...ek }),
+  queue, loop: 'kapali', autoplay: false, player: { state: { status: 'playing', resource: { playbackDuration: 0 } } },
 });
-const embed = (state) => panel.build(state).embeds[0].toJSON();
-const dugmeler = (state) => panel.build(state).components.map((s) => s.toJSON().components.map((b) => b.custom_id));
+const kutu = (state) => panel.build(state).components[0].toJSON().components;
+const satirlar = (state) => kutu(state).filter((p) => p.type === 1).map((s) => s.components);
+const idler = (state) => satirlar(state).map((s) => s.map((b) => b.custom_id));
+const cubuk = (state) => satirlar(state)[0][1].label;
 
-test('panel: kapak resmi ve konumu gösteren çubuk', () => {
-  const e = embed(durum(50));
-  assert.equal(e.image.url, 'https://i.ytimg.com/vi/aaaaaaaaaaa/mqdefault.jpg');
-  assert.match(e.description, /^`0:50 ━{9}●─{8} 1:40`/);
-  assert.match(embed(durum(0)).description, /^`0:00 ●─{17} 1:40`/);
-  assert.match(embed(durum(130)).description, /━{17}● 1:40`/); // konum süreyi aşsa da taşmaz
-  for (const duration of [null, 0, undefined]) assert.match(embed(durum(65, { duration })).description, /^`1:05`/);
-  assert.equal(embed(durum(1, { url: 'https://ornek.com/a.mp3' })).image, undefined);
+test('panel: kapak, duraklat + çubuk + atla satırı, altında benzerleri + döngü + durdur', () => {
+  const [resim, yazi] = kutu(durum(50));
+  assert.equal(resim.items[0].media.url, 'https://i.ytimg.com/vi/aaaaaaaaaaa/mqdefault.jpg');
+  assert.match(yazi.content, /Şarkı a\]\(https:\/\/www\.youtube\.com\/watch\?v=aaaaaaaaaaa\)/);
+  assert.deepEqual(idler(durum(1)), [
+    ['music:playpause', 'music:konum', 'music:skip'],
+    ['music:autoplay', 'music:loop', 'music:stop'],
+  ]);
+  assert.notEqual(kutu(durum(1, { url: 'https://ornek.com/a.mp3' }))[0].type, 12); // YouTube değilse kapak yok
+});
+
+test('panel: çubuk konumu gösterir, taşmaz, uzun sürede kısalır', () => {
+  assert.equal(cubuk(durum(0)), '0:00 ●────── 1:40');
+  assert.equal(cubuk(durum(50)), '0:50 ━━━●─── 1:40');
+  assert.equal(cubuk(durum(130)), '2:10 ━━━━━━● 1:40');
+  assert.equal(cubuk(durum(4000, { duration: 10938 })), '1:06:40 ━●── 3:02:18');
+  for (const duration of [null, 0, undefined]) assert.equal(cubuk(durum(65, { duration })), '1:05');
+});
+
+test('panel: başlıktaki köşeli parantez ve yıldız bağlantıyı bozmaz', () => {
+  const { content } = kutu(durum(1, { title: 'A [Official] *B*' }))[1];
+  assert.ok(content.startsWith('### [A (Official) \\*B\\*]('), content);
 });
 
 test('panel: site kapalıyken eksiksiz çalışır, düğme yalnız site açıkken eklenir', (t) => {
-  const sitesiz = dugmeler(durum(1));
-  assert.ok(!sitesiz.flat().includes('music:site'));
+  assert.ok(!idler(durum(1)).flat().includes('music:site'));
   t.mock.method(site, 'isOpen', () => true);
-  assert.deepEqual(dugmeler(durum(1)), [...sitesiz, ['music:site']]);
+  assert.equal(idler(durum(1))[1].at(-1), 'music:site');
+});
+
+test('panel: sıra listesi Discord sınırını aşmaz', () => {
+  const uzun = Array.from({ length: 40 }, () => sarki('b', { title: 'x'.repeat(300) }));
+  const [liste] = satirlar(durum(1, {}, uzun)).at(-1);
+  assert.equal(liste.options.length, 25);
+  assert.ok(liste.options.every((o) => o.label.length <= 100 && o.description.length <= 100));
+  assert.equal(new Set(liste.options.map((o) => o.value)).size, 25);
+});
+
+test('konumCoz: dakika, saat ve saniye yazımları', () => {
+  const beklenen = { '2:30': 150, ' 2.30 ': 150, 90: 90, '1:02:30': 3750, '0:05': 5, '2:5': 125 };
+  for (const [yazi, saniye] of Object.entries(beklenen)) assert.equal(panel.konumCoz(yazi), saniye, yazi);
+  for (const yazi of ['', 'abc', '2:75', '-5', '1:2:3:4', '2:']) assert.equal(panel.konumCoz(yazi), null, yazi);
+});
+
+/** Botla aynı kanaldaki birinin panelden yaptığı işlem. */
+function islem(customId, ek = {}) {
+  const yanitlar = [];
+  const kanal = { id: 'ses' };
+  return {
+    yanitlar, customId, guildId: 'g', user: { id: '7', username: 'pyo' },
+    member: { voice: { channel: kanal, channelId: 'ses' } },
+    guild: { id: 'g', members: { me: { voice: { channel: kanal, channelId: 'ses' } } } },
+    isButton: () => false, isStringSelectMenu: () => false, isModalSubmit: () => false,
+    reply: async (p) => yanitlar.push(p), followUp: async (p) => yanitlar.push(p), deferUpdate: async () => {},
+    ...ek,
+  };
+}
+
+test('çubuk: pencere açılır, yazılan konuma gidilir, yanlış yazım ve değişen şarkı sarmaz', async (t) => {
+  const state = durum(10);
+  t.mock.method(musicManager, 'getState', () => state);
+  const gidilen = [];
+  t.mock.method(musicManager, 'seekTo', async (_, saniye) => gidilen.push(saniye) > 0);
+
+  let pencere;
+  await interactionCreate.execute(islem('music:konum', { isButton: () => true, showModal: async (m) => (pencere = m.toJSON()) }));
+  assert.equal(pencere.custom_id, 'music:konum:aaaaaaaaaaa');
+
+  const yaz = async (an, customId = pencere.custom_id) => {
+    const i = islem(customId, { isModalSubmit: () => true, fields: { getTextInputValue: () => an } });
+    await interactionCreate.execute(i);
+    return i.yanitlar;
+  };
+  assert.deepEqual(await yaz('1:20'), []);
+  assert.deepEqual(gidilen, [80]);
+  assert.match(kutu(state)[1].content, /pyo 1:20 konumuna sardı/);
+
+  for (const [an, id] of [['abc'], ['1:40'], ['0:30', 'music:konum:bbbbbbbbbbb']]) {
+    const [yanit] = await yaz(an, id);
+    assert.ok(yanit.ephemeral, an);
+  }
+  assert.deepEqual(gidilen, [80]);
+
+  const uzakta = islem(pencere.custom_id, { isModalSubmit: () => true, member: { voice: { channel: null, channelId: null } }, fields: { getTextInputValue: () => '0:30' } });
+  await interactionCreate.execute(uzakta);
+  assert.ok(uzakta.yanitlar[0].ephemeral);
+  assert.deepEqual(gidilen, [80]);
 });
 
 test('"Sitede aç": şarkı çalmasa ve kişi kanalda olmasa da bağlantı yalnız basana gider', async (t) => {
