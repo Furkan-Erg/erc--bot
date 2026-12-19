@@ -6,6 +6,8 @@
   "type": "commonjs",
   "scripts": {
     "start": "node src/index.js",
+    "site": "node src/web/demo.js",
+    "deneme": "node src/web/trial.js",
     "test": "node --test"
   },
   "license": "UNLICENSED", 

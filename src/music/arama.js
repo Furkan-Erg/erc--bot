@@ -49,7 +49,7 @@ function iscibaslat() {
 
 // İşçi hiç kullanılamazsa (örn. worker_threads yok) eski davranış: ana thread'de arama.
 async function anaThreaddeAra(sorgu) {
-  const ytSearch = require('yt-search');
+  const ytSearch = require('./ytSearch');
   return ytSearch(sorgu);
 }
 

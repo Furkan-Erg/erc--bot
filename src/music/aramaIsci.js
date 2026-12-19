@@ -2,7 +2,7 @@
 // olduğu için ana thread'de çalışınca ses paketlerini geciktirebiliyordu (zayıf sunucuda duraksama). Burada, ayrı
 // bir thread'de çalışır; ana thread yalnızca küçük sonucu alır. Bkz. arama.js.
 const { parentPort } = require('node:worker_threads');
-const ytSearch = require('yt-search');
+const ytSearch = require('./ytSearch');
 
 // Sonuç ana thread'e kopyalanır; yalnızca kullanılan alanlar ve ilk 20 video gönderilir.
 function sadelestir(sonuc) {

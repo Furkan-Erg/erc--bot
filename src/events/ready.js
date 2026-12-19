@@ -78,5 +78,6 @@ module.exports = {
     yarimKalanBahisleriIadeEt();
     startReminderPolling(client);
     startInflationScheduler();
+    require('../web/start').start(client).catch((err) => logger.error('Site açılamadı', err));
   },
 };
