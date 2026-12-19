@@ -1,4 +1,4 @@
-FROM node:20-alpine
+FROM node:22-alpine
 # Jenkinsfile'daki imaj temizliği yalnız bu etiketli imajlara dokunur (sunucudaki öteki projelerinkine değil).
 LABEL project=ercu-bot
 
