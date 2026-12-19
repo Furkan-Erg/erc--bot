@@ -14,8 +14,9 @@ const MAX_PLAYLIST = 50;
 const GIZLI_BASLIKLAR = new Set(['[Private video]', '[Deleted video]']);
 
 // YouTube'un Opus (WebM) akışı varsa o seçilir: Discord'a olduğu gibi gider, ffmpeg ile çözüp yeniden
-// kodlamak gerekmez (hem CPU hem de kalite kaybı sıfır). Opus yoksa en iyi sese düşülür.
-const SES_FORMATI = 'bestaudio[acodec=opus]/bestaudio/best';
+// kodlamak gerekmez (hem CPU hem de kalite kaybı sıfır). Opus yoksa en iyi sese düşülür. Yalnız ses hiç yoksa
+// küçük görüntülü video alınır (1080p'si şarkı başına 80 MB tutuyordu).
+const SES_FORMATI = 'bestaudio[acodec=opus]/bestaudio/best[height<=480]/best';
 
 // Sunucu veri merkezi IP'sinden çıktığı için YouTube zaman zaman "Sign in to confirm you're not a bot" diyor;
 // çözümü oturum açmış bir tarayıcıdan dışa aktarılmış çerez dosyası. Dosya `YTDLP_COOKIES` ile ya da varsayılan
@@ -33,10 +34,17 @@ function cerezVar() {
   }
 }
 
+// Bot doğrulaması isteğin geldiği YouTube oynatıcısına göre de değişir: reddedilen şarkı sırayla bunlarla yeniden
+// istenir. 2026-12'de yt-dlp 2026.11.23 ile denendi: ilki yalnız ses (Opus), ötekiler 360p video verdi.
+// web_embedded bilerek yok: parça parça indirip çalışma klasörüne ortak adlı geçici dosya yazıyor.
+const YEDEK_ISTEMCILER = ['ios_downgraded', 'tv_simply', 'mweb'];
+const dogrulamaHatasiMi = (err) => /Sign in to confirm you.?re not a bot/i.test(String(err?.message ?? err ?? ''));
+
 // Dönen `temizle` süreç bittiğinde (başarılı ya da hatalı) çağrılır.
-function baseArgs({ playlist = false } = {}) {
+function baseArgs({ playlist = false, istemci = null } = {}) {
   // YouTube imza çözümü için JS runtime gerekiyor; imajda zaten node var
   const args = [playlist ? '--yes-playlist' : '--no-playlist', '--no-warnings', '--quiet', '--js-runtimes', 'node'];
+  if (istemci) args.push('--extractor-args', `youtube:player_client=${istemci}`);
   let temizle = () => {};
   if (cerezVar()) {
     const kopya = path.join(os.tmpdir(), `ercu-bot-cookies-${process.pid}-${++kopyaSayaci}.txt`);
@@ -55,7 +63,7 @@ function baseArgs({ playlist = false } = {}) {
 // Ayrıntı yine log'a gider (logger.error tam hatayı yazar).
 function kisaHata(err) {
   const mesaj = String(err?.message ?? err ?? '');
-  if (/Sign in to confirm you.?re not a bot/i.test(mesaj)) {
+  if (dogrulamaHatasiMi(err)) {
     return cerezVar()
       ? "YouTube bot doğrulaması istedi; sunucudaki çerez dosyasının süresi dolmuş olabilir, yenisi gerekiyor"
       : "YouTube bot doğrulaması istedi; sunucuda çerez dosyası yok (secrets/youtube-cookies.txt)";
@@ -104,11 +112,11 @@ function oncelikDusur(proc) {
 
 // `ekArgs` temel argümanlardan (çerez, JS runtime vb.) sonra eklenir. Çerez kopyası süreç gerçekten
 // başlayınca oluşturulur (sırada bekleyen iş geçici dosya tutmaz) ve süreç bitince silinir.
-function ytdlpCalistir(ekArgs, secenekler, { playlist = false, sirayla = onPlanSirasi } = {}) {
+function ytdlpCalistir(ekArgs, secenekler, { playlist = false, istemci = null, sirayla = onPlanSirasi } = {}) {
   return sirayla(
     () =>
       new Promise((coz, reddet) => {
-        const { args, temizle } = baseArgs({ playlist });
+        const { args, temizle } = baseArgs({ playlist, istemci });
         const proc = execFile(YTDLP_PATH, [...args, ...ekArgs], secenekler, (err, stdout, stderr) => {
           temizle();
           if (err) return reddet(new Error(stderr?.trim() || err.message));
@@ -120,9 +128,16 @@ function ytdlpCalistir(ekArgs, secenekler, { playlist = false, sirayla = onPlanS
 }
 
 async function getInfo(url) {
-  const stdout = await ytdlpCalistir(['--skip-download', '--print', '%(webpage_url)s\n%(title)s\n%(duration)s', url], {
-    timeout: 30_000,
-  });
+  const args = ['--skip-download', '--print', '%(webpage_url)s\n%(title)s\n%(duration)s', url];
+  const sor = (istemci) => ytdlpCalistir(args, { timeout: 30_000 }, { istemci });
+  let stdout;
+  try {
+    stdout = await sor(null);
+  } catch (err) {
+    if (!dogrulamaHatasiMi(err)) throw err;
+    for (const istemci of YEDEK_ISTEMCILER) stdout ??= await sor(istemci).catch(() => undefined);
+    if (stdout === undefined) throw err;
+  }
   const [videoUrl, title, sureStr] = stdout.trim().split('\n');
   const sure = Number(sureStr);
   return { url: videoUrl, title, duration: Number.isFinite(sure) ? sure : null };
@@ -454,8 +469,8 @@ async function createSeekStream(url, saniye, onError) {
   throw new Error(hatalar.join('; '));
 }
 
-function createStream(url, onError) {
-  const { args, temizle } = baseArgs();
+function createStream(url, onError, istemci = null) {
+  const { args, temizle } = baseArgs({ istemci });
   const proc = spawn(YTDLP_PATH, [...args, '-f', SES_FORMATI, '-o', '-', url], {
     stdio: ['ignore', 'pipe', 'pipe'],
   });
@@ -489,7 +504,7 @@ function createStream(url, onError) {
 
 // Geçici sorunlarda (yavaş başlama, anlık YouTube reddi) yeniden denemek işe yarar; video kalıcı olarak erişilemezse yaramaz.
 function yenidenDenenebilirMi(err) {
-  return !/Video unavailable|Sign in to confirm|not a bot|Private video|has been removed|age.?restricted|confirm your age|not available|members-only|copyright/i.test(
+  return !/Video unavailable|Private video|has been removed|age.?restricted|confirm your age|not available|members-only|copyright/i.test(
     String(err?.message ?? err ?? ''),
   );
 }
@@ -503,5 +518,7 @@ module.exports = {
   createSeekStream,
   kisaHata,
   yenidenDenenebilirMi,
+  dogrulamaHatasiMi,
+  YEDEK_ISTEMCILER,
   MAX_PLAYLIST,
 };

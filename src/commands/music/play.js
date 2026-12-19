@@ -1,5 +1,5 @@
 const { SlashCommandBuilder, PermissionFlagsBits } = require('discord.js');
-const { getInfo, getPlaylist, kisaHata, MAX_PLAYLIST } = require('../../music/ytdlp');
+const { getInfo, getPlaylist, dogrulamaHatasiMi, kisaHata, MAX_PLAYLIST } = require('../../music/ytdlp');
 const { duzMetin, notKutusu } = require('../../music/kutu');
 const { sarkiAra } = require('../../music/sarkiSec');
 const config = require('../../config');
@@ -24,7 +24,7 @@ async function resolveTracks(url) {
 function hataMetni(err) {
   const mesaj = String(err?.message);
   // Bot doğrulamasında "başka bir şey dene" yanıltıcı: hiçbir şarkı çekilemez, sebebi söylenir.
-  if (/Sign in to confirm you.?re not a bot/i.test(mesaj)) return `Şarkıyı çekemedim: ${kisaHata(err)}.`;
+  if (dogrulamaHatasiMi(err)) return `Şarkıyı çekemedim: ${kisaHata(err)}.`;
   // Zaman aşımı "bulunamadı" demek değil: YouTube/yt-dlp o an cevap vermedi, tekrar denemek yeterli olabilir.
   if (/cevap vermedi|timed out|timeout|ETIMEDOUT|ECONNRESET|killed/i.test(mesaj)) {
     return 'YouTube şu an cevap vermedi, birkaç saniye sonra tekrar dene.';
