@@ -4,6 +4,8 @@ data/
 npm-debug.log*
 # YouTube çerez dosyası (oturum bilgisi: repoya girmez)
 secrets/
+# Sunucuya özel Docker ayarı (web sitesinin portu, bkz. README)
+docker-compose.override.yml
 
 # agentkit görev çıktıları (rapor, diff, denetim günlüğü)
 /tasks/

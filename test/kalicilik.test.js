@@ -3,28 +3,10 @@ process.env.DISCORD_TOKEN ||= 'test';
 
 const { test, beforeEach, mock } = require('node:test');
 const assert = require('node:assert/strict');
-const fs = require('node:fs');
-const path = require('node:path');
 const { EventEmitter } = require('node:events');
-const { DatabaseSync } = require('node:sqlite');
+const { installMemoryDb } = require('../src/web/demoDb');
 
-const db = new DatabaseSync(':memory:');
-const migrations = path.join(__dirname, '../src/database/migrations');
-for (const dosya of fs.readdirSync(migrations).sort()) db.exec(fs.readFileSync(path.join(migrations, dosya), 'utf8'));
-db.transaction = (fn) => (...args) => {
-  db.exec('BEGIN');
-  try {
-    const sonuc = fn(...args);
-    db.exec('COMMIT');
-    return sonuc;
-  } catch (err) {
-    db.exec('ROLLBACK');
-    throw err;
-  }
-};
-const dbYolu = require.resolve('../src/database/db');
-require.cache[dbYolu] = { id: dbYolu, filename: dbYolu, loaded: true, exports: db };
-
+const db = installMemoryDb();
 const economyRepo = require('../src/database/repositories/economyRepo');
 const remindersRepo = require('../src/database/repositories/remindersRepo');
 const blackjack = require('../src/commands/games/blackjack');

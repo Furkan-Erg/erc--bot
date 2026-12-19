@@ -1,5 +1,6 @@
 process.env.FFMPEG_PATH = process.env.FFMPEG_PATH || require('ffmpeg-static');
 
+const EventEmitter = require('node:events');
 const {
   joinVoiceChannel,
   createAudioPlayer,
@@ -46,6 +47,9 @@ function akisiTani(stream) {
 }
 
 const guildStates = new Map();
+// Site (web/botPlayer.js) ekranını buradan tazeler: çalan, sıra, duraklatma, döngü ya da konum değişince sunucu kimliğiyle yayınlanır.
+const olaylar = new EventEmitter();
+const bildir = (guildId) => olaylar.emit('degisti', guildId);
 
 function getState(guildId) {
   return guildStates.get(guildId);
@@ -79,10 +83,28 @@ async function sendPanel(state) {
 
 // Duraklatma, döngü, karıştırma gibi durum değişiklikleri panelde yerinde güncelleniyor.
 async function refreshPanel(guildId) {
-  const state = getState(guildId);
-  if (!state?.panelMessage || !state.current) return;
-  await state.panelMessage.edit(panel.build(state)).catch(() => {});
+  bildir(guildId);
+  await paneliDuzenle(getState(guildId));
 }
+
+const SILINMIS_MESAJ = 10008;
+
+async function paneliDuzenle(state) {
+  const mesaj = state?.panelMessage;
+  if (!mesaj || !state.current) return;
+  await mesaj.edit(panel.build(state)).catch((err) => {
+    // Panel elle silindiyse her turda yeniden denenmesin.
+    if (err?.code === SILINMIS_MESAJ && state.panelMessage === mesaj) state.panelMessage = null;
+  });
+}
+
+// Paneldeki ilerleme çubuğu kendiliğinden ilerlemez; çalarken arada bir yeniden yazılır.
+const PANEL_TAZELEME_MS = 10_000;
+setInterval(() => {
+  for (const state of guildStates.values()) {
+    if (state.player.state.status === AudioPlayerStatus.Playing) paneliDuzenle(state);
+  }
+}, PANEL_TAZELEME_MS).unref();
 
 function removePanel(state) {
   const mesaj = state.panelMessage;
@@ -101,6 +123,7 @@ function destroyState(guildId) {
     state.seekDurum.bekleyenler.forEach((coz) => coz(false));
     state.seekDurum = null;
   }
+  bildir(guildId);
   removePanel(state);
   state.onbellek?.temizle();
   state.onbellek = null;
@@ -345,6 +368,7 @@ async function playNext(guildId) {
   }
   if (!next) {
     state.current = null;
+    bildir(guildId);
     // Boşta beklerken paket önbelleği (≤20 MB) bellekte tutulmasın.
     state.onbellek?.temizle();
     state.onbellek = null;
@@ -360,6 +384,7 @@ async function playNext(guildId) {
   }
 
   state.current = next;
+  bildir(guildId);
   // Döngüde aynı şarkı nesnesi yeniden çalınıyor; önceki seek'in ofseti süre göstergesini bozmasın.
   next.seekOffsetMs = 0;
   state.sonCalinan = next;
@@ -518,6 +543,7 @@ function createState(guild, voiceChannel, textChannel) {
 
   player.on('stateChange', (eski, yeni) => {
     logger.info(`Oynatıcı [${guild.name}]: ${eski.status} -> ${yeni.status}`);
+    bildir(guild.id);
   });
 
   player.on(AudioPlayerStatus.Idle, () => playNext(guild.id));
@@ -535,6 +561,10 @@ function createState(guild, voiceChannel, textChannel) {
 }
 
 function enqueueMany(guild, voiceChannel, textChannel, tracks) {
+  // Boşta bekleyen bot (sıra bitmiş) başka kanaldaysa bu kanaldan yeni oturum açılsın.
+  const eski = guildStates.get(guild.id);
+  if (eski && eski.voiceChannel.id !== voiceChannel.id && !eski.current && eski.queue.length === 0) stop(guild.id);
+
   const state = guildStates.get(guild.id) || createState(guild, voiceChannel, textChannel);
   const willStartImmediately = !state.current && state.queue.length === 0 && !state.otomatikAraniyor;
 
@@ -544,7 +574,7 @@ function enqueueMany(guild, voiceChannel, textChannel, tracks) {
     clearTimeout(state.queueBittiTimer);
     state.queueBittiTimer = null;
     playNext(guild.id);
-  }
+  } else bildir(guild.id);
 
   return willStartImmediately;
 }
@@ -776,6 +806,7 @@ function checkEmptyChannel(guild) {
 
 module.exports = {
   LOOP_MODLARI,
+  olaylar,
   enqueue,
   enqueueMany,
   getState,

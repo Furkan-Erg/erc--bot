@@ -28,61 +28,50 @@ async function resolveTracks(query) {
   return video ? [{ url: video.url, title: video.title, duration: video.seconds || null }] : [];
 }
 
+// Bu kanala şarkı eklenemiyorsa nedenini, eklenebiliyorsa null döndürür. Site de (web/botPlayer.js) bunu kullanır.
+function sesEngeli(guild, voiceChannel) {
+  if (!voiceChannel) return 'Kanalda yoksun ki dayı, önce bir sesli kanala gir.';
+
+  // İzin eksikse bağlantı sessizce takılıyor; sebebi baştan söylemek daha net.
+  const izinler = voiceChannel.permissionsFor(guild.members.me);
+  const eksikler = [
+    [PermissionFlagsBits.ViewChannel, 'Kanalı Görüntüle'],
+    [PermissionFlagsBits.Connect, 'Bağlan'],
+    [PermissionFlagsBits.Speak, 'Konuş'],
+  ]
+    .filter(([bayrak]) => !izinler?.has(bayrak))
+    .map(([, ad]) => ad);
+  if (eksikler.length > 0) {
+    logger.warn(`Ses izni eksik (#${voiceChannel.name}, sunucu: ${guild.name}): ${eksikler.join(', ')}`);
+    return `**${voiceChannel.name}** kanalında şu iznim yok: **${eksikler.join(', ')}**`;
+  }
+
+  // Kanal dolu olsa bile "Üyeleri Taşı" izni olan bot girebilir.
+  if (voiceChannel.userLimit > 0 && voiceChannel.members.size >= voiceChannel.userLimit && !izinler.has(PermissionFlagsBits.MoveMembers)) {
+    logger.warn(`Ses kanalı dolu (#${voiceChannel.name}, sunucu: ${guild.name})`);
+    return `**${voiceChannel.name}** dolu, içeri giremiyorum.`;
+  }
+
+  // Bot başka bir sesli kanaldaysa istek o kanala eklenip kullanıcı hiçbir şey duymuyordu ("Sıraya attım" der).
+  const mevcut = musicManager.getState(guild.id);
+  if (mevcut && mevcut.voiceChannel.id !== voiceChannel.id && (mevcut.current || mevcut.queue.length > 0)) {
+    return `Bot şu an **${mevcut.voiceChannel.name}** kanalında çalıyor. Oraya gir ya da oradakiler \`${config.prefix}stop\` ile durdurunca tekrar iste.`;
+  }
+  return null;
+}
+
 module.exports = {
+  sesEngeli,
   data: new SlashCommandBuilder()
     .setName('play')
     .setDescription(`YouTube'dan şarkı çal. Şarkı adı, video linki ya da playlist linki (en fazla ${MAX_PLAYLIST} şarkı) verebilirsin.`)
     .addStringOption((opt) => opt.setName('sarki').setDescription('Şarkı adı, YouTube linki veya playlist linki').setRequired(true)),
   async execute(interaction) {
     const voiceChannel = interaction.member?.voice?.channel;
-    if (!voiceChannel) {
-      await interaction.reply({
-        embeds: [errorEmbed('Kanalda yoksun ki dayı, önce bir sesli kanala gir.')],
-        ephemeral: true,
-      });
+    const engel = sesEngeli(interaction.guild, voiceChannel);
+    if (engel) {
+      await interaction.reply({ embeds: [errorEmbed(engel)], ephemeral: true });
       return;
-    }
-
-    // İzin eksikse bağlantı sessizce takılıyor; sebebi baştan söylemek daha net.
-    const izinler = voiceChannel.permissionsFor(interaction.guild.members.me);
-    const eksikler = [
-      [PermissionFlagsBits.ViewChannel, 'Kanalı Görüntüle'],
-      [PermissionFlagsBits.Connect, 'Bağlan'],
-      [PermissionFlagsBits.Speak, 'Konuş'],
-    ]
-      .filter(([bayrak]) => !izinler?.has(bayrak))
-      .map(([, ad]) => ad);
-
-    if (eksikler.length > 0) {
-      logger.warn(`Ses izni eksik (#${voiceChannel.name}, sunucu: ${interaction.guild?.name}): ${eksikler.join(', ')}`);
-      await interaction.reply({
-        embeds: [errorEmbed(`**${voiceChannel.name}** kanalında şu iznim yok: **${eksikler.join(', ')}**`)],
-      });
-      return;
-    }
-
-    // Kanal dolu olsa bile "Üyeleri Taşı" izni olan bot girebilir.
-    if (voiceChannel.userLimit > 0 && voiceChannel.members.size >= voiceChannel.userLimit && !izinler.has(PermissionFlagsBits.MoveMembers)) {
-      logger.warn(`Ses kanalı dolu (#${voiceChannel.name}, sunucu: ${interaction.guild?.name})`);
-      await interaction.reply({ embeds: [errorEmbed(`**${voiceChannel.name}** dolu, içeri giremiyorum.`)] });
-      return;
-    }
-
-    // Bot başka bir sesli kanaldaysa istek o kanala eklenip kullanıcı hiçbir şey duymuyordu ("Sıraya attım" der).
-    const mevcut = musicManager.getState(interaction.guildId);
-    if (mevcut?.voiceChannel && mevcut.voiceChannel.id !== voiceChannel.id) {
-      if (mevcut.current || mevcut.queue.length > 0) {
-        await interaction.reply({
-          embeds: [
-            errorEmbed(
-              `Bot şu an **${mevcut.voiceChannel.name}** kanalında çalıyor. Oraya gir ya da oradakiler \`${config.prefix}stop\` ile durdurunca tekrar iste.`
-            ),
-          ],
-        });
-        return;
-      }
-      // Boşta bekleyen bot (sıra bitmiş): bu kanaldan yeni oturum açılsın.
-      musicManager.stop(interaction.guildId);
     }
 
     const query = interaction.options.getString('sarki', true);

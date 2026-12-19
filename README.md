@@ -55,7 +55,7 @@ Konsolda "Logged in as ..." çıktığını ve botun sunucunda Çevrimiçi gör�
 
 ## 4. VPS'ine Docker ile deploy et
 
-VPS'te zaten Docker, docker-compose ve nginx kurulu — bu bot nginx ya da dışa açık bir port istemiyor, sadece Discord'un gateway'ine giden bağlantılar kuruyor.
+VPS'te zaten Docker, docker-compose ve nginx kurulu — bu bot nginx ya da dışa açık bir port istemiyor, sadece Discord'un gateway'ine giden bağlantılar kuruyor (isteğe bağlı web sitesi hariç, bkz. 5).
 
 ```bash
 # VPS'te, proje dizini içinde (repoyu + gerçek .env dosyanı oraya kopyaladıktan sonra)
@@ -87,6 +87,38 @@ VPS'in IP'si bir veri merkezine ait olduğu için YouTube bazı istekleri bot do
 
 yt-dlp her build'de son sürüme güncellenir (Dockerfile, sürümün sağlama dosyasına bağlı katman); hata çerezle de sürerse
 yeni bir yt-dlp sürümü çıkmış olabilir: `docker compose build && docker compose up -d`.
+
+## 5. Web sitesi (isteğe bağlı)
+
+Müzik kumandası ve arama, cüzdan, sıralama, eğlence komutları ve komut listesi. Kullanmak zorunlu değildir: botun her şeyi
+Discord'da da çalışır. Üye, çalan şarkının altındaki "Sitede aç" düğmesine basar ya da `!site` yazar; bot yalnız ona tek
+kullanımlık bir bağlantı gösterir, şifre ya da ayrı giriş yoktur. Site botun içinde çalışır; `WEB_URL` yazılmadıkça açılmaz.
+
+Discord'suz denemek için: `npm run site`, sonra http://localhost:3210 (örnek veriler, giriş yok).
+
+Gerçek Discord'la kendi bilgisayarında denemek için: `.env`'e **ayrı bir deneme botunun** `DISCORD_TOKEN`'ını yaz (canlı botun
+token'ı olursa her komuta iki yanıt gelir), `npm run deneme`. `ffmpeg` ve `yt-dlp` kurulu olmalı; veritabanı boş başlar, kapanınca silinir.
+
+Sunucuda açmak için:
+
+1. `.env`'e yaz. Bot birden çok sunucudaysa `GUILD_ID` da dolu olmalı; site o sunucununkidir:
+
+   ```
+   WEB_URL=https://bot.ornek.com
+   ```
+2. Proje dizinine `docker-compose.override.yml` koy (repoda yoktur). Port yalnız sunucunun kendisine açılır; 3210 doluysa
+   soldakini değiştir:
+
+   ```yaml
+   services:
+     bot:
+       ports:
+         - "127.0.0.1:3210:3210"
+   ```
+3. nginx'te alan adını HTTPS ile bu porta yönlendir: `location / { proxy_pass http://127.0.0.1:3210; proxy_read_timeout 1h; }`
+4. `docker compose up -d`. Günlükte "Site açıldı" görünmeli.
+
+Arka plan videoları `src/web/scene-maker/` ile üretilir; nasıl çalıştırılacağı `render.mjs` dosyasının başındadır.
 
 ## Notlar
 

@@ -1,10 +1,26 @@
 const logger = require('../utils/logger');
 const musicManager = require('../music/musicManager');
 const panel = require('../music/panel');
+const site = require('../web/start');
+const { ActionRowBuilder, ButtonBuilder, ButtonStyle } = require('discord.js');
 const { ayniKanaldaMi } = require('../utils/permissions');
 
 async function uyar(interaction, mesaj) {
   await interaction.reply({ content: mesaj, ephemeral: true }).catch(() => {});
+}
+
+// Bağlantı basan kişinin hesabıyla açıldığı için herkese açık mesaja konmaz, yalnız ona gösterilir.
+async function siteBaglantisiVer(interaction) {
+  const url = site.linkFor(interaction.user.id);
+  if (!url) return uyar(interaction, 'Site şu an kapalı ya da bu sunucuya açık değil.');
+  const ac = new ButtonBuilder().setLabel('Siteyi aç').setStyle(ButtonStyle.Link).setURL(url);
+  return interaction
+    .reply({
+      content: 'Bağlantın hazır. Yalnız sana ait, 5 dakika geçerli; kimseyle paylaşma.',
+      components: [new ActionRowBuilder().addComponents(ac)],
+      ephemeral: true,
+    })
+    .catch(() => {});
 }
 
 // +/- adım butonlarıyla saniyeyi ileri/geri kaydırır; hedef negatife düşerse 0'a sabitlenir.
@@ -31,6 +47,10 @@ module.exports = {
 
     const aksiyon = interaction.customId.slice(panel.PREFIX.length);
     const { guildId } = interaction;
+    if (aksiyon === 'site') {
+      await siteBaglantisiVer(interaction);
+      return;
+    }
     const state = musicManager.getState(guildId);
 
     if (!state || !state.current) {

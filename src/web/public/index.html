@@ -1,0 +1,219 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>ercü-bot</title>
+  <link rel="stylesheet" href="/style.css">
+  <script src="/app.js" defer></script>
+  <script src="/clip.js" defer></script>
+  <script src="/search.js" defer></script>
+  <script src="/art.js" defer></script>
+  <script src="/commands.js" defer></script>
+  <script src="/pages.js" defer></script>
+  <script src="/scene.js" defer></script>
+</head>
+<body>
+  <!-- Açık sayfanın sahnesi; scene.js doldurur. -->
+  <div id="scene" aria-hidden="true"></div>
+
+  <header>
+    <p class="name">ercü-bot</p>
+    <nav aria-label="Sayfalar">
+      <a href="#muzik">Müzik</a>
+      <a href="#cuzdan">Cüzdan</a>
+      <a href="#siralama">Sıralama</a>
+      <a href="#eglence">Eğlence</a>
+      <a href="#komutlar">Komutlar</a>
+    </nav>
+    <button type="button" id="scene-toggle" hidden>Sahneyi durdur</button>
+    <p id="status" role="status">Bağlanıyor</p>
+    <a id="leave" href="/cikis" hidden>Çık</a>
+  </header>
+
+  <main>
+  <section data-page="muzik" data-scene="muzik" aria-label="Müzik">
+    <!-- Çalan yokken ortada, çalarken klibin üstünde durur; adres #ara=... iken sonuçları gösterir (search.js). -->
+    <section id="finder" role="search">
+      <form id="search-form">
+        <h1 aria-hidden="true">Ne dinleyelim?</h1>
+        <div class="box">
+          <input id="query" type="text" maxlength="100" autocomplete="off" spellcheck="false" enterkeyhint="search"
+            aria-label="Şarkı, sanatçı ya da video ara" placeholder="Şarkı, sanatçı ya da video adı"
+            role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="suggestions">
+          <button type="submit" class="primary">Ara</button>
+          <ul id="suggestions" role="listbox" aria-label="Öneriler" hidden></ul>
+        </div>
+      </form>
+      <p id="empty" hidden>Şu an çalan şarkı yok.</p>
+      <p id="search-status" role="status"></p>
+      <ul id="results" aria-label="Sonuçlar"></ul>
+    </section>
+
+    <div id="player" hidden>
+      <div class="clip">
+        <div class="frame">
+          <img id="cover" alt="">
+          <div id="video"></div>
+          <!-- Klibin üstündeki düğmeler; arama sırasında klip buradan sürüklenir (clip.js). -->
+          <div class="over">
+            <button type="button" id="clip-close" aria-label="Videoyu kapat" title="Videoyu kapat">
+              <svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg>
+            </button>
+            <div class="bar">
+              <button type="button" id="clip-toggle">
+                <svg class="pause" viewBox="0 0 24 24"><path d="M7 5h3.5v14H7zM13.5 5H17v14h-3.5z"/></svg>
+                <svg class="resume" viewBox="0 0 24 24"><path d="M8 5l11 7-11 7z"/></svg>
+              </button>
+              <button type="button" id="clip-mute">
+                <svg viewBox="0 0 24 24"><path d="M4 9.5h3.5L12 5.5v13l-4.5-4H4z"/><path class="sound" d="M15 9a4 4 0 0 1 0 6M17.5 6.5a7.5 7.5 0 0 1 0 11"/><path class="silent" d="M15.5 9.5l5 5M20.5 9.5l-5 5"/></svg>
+              </button>
+              <input id="clip-volume" type="range" min="0" max="100" value="0" aria-label="Klibin sesi">
+              <button type="button" id="clip-full" aria-label="Tam ekran" title="Tam ekran">
+                <svg viewBox="0 0 24 24"><path class="line-icon" d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"/></svg>
+              </button>
+              <a id="clip-expand" href="#muzik" aria-label="Videoyu büyüt" title="Videoyu büyüt">
+                <svg viewBox="0 0 24 24"><path class="line-icon" d="M13 5h6v6M19 5l-7 7M11 19H5v-6M5 19l7-7"/></svg>
+              </a>
+            </div>
+          </div>
+        </div>
+        <p id="notice" hidden>Bu klip YouTube dışında oynatılamıyor. Şarkı Discord'da çalmaya devam ediyor.</p>
+      </div>
+
+      <div class="now">
+        <div class="song">
+          <h1 id="title"></h1>
+          <p><span id="requester"></span> <span id="channel"></span></p>
+        </div>
+        <details>
+          <summary>Sıradaki şarkılar</summary>
+          <div class="list">
+            <ol id="queue"></ol>
+            <p id="queue-empty" hidden>Sırada şarkı yok. Discord'da <code>!play</code> ile ekleyebilirsin.</p>
+          </div>
+        </details>
+      </div>
+
+      <section id="ride" aria-label="Oynatma">
+        <div class="line">
+          <div class="marker" aria-hidden="true">
+            <output id="bubble"></output>
+            <svg viewBox="0 0 24 20" width="24" height="20"><path d="M3 2h18l-9 16z"/></svg>
+          </div>
+          <input id="seek" type="range" min="0" step="1" value="0" aria-label="Şarkıda konum">
+        </div>
+        <div class="under">
+          <span class="time" id="elapsed">0:00</span>
+          <div class="controls">
+            <button type="button" data-action="shuffle" id="shuffle">Sırayı karıştır</button>
+            <button type="button" data-jump="-10">10 sn geri</button>
+            <button type="button" class="primary" id="toggle" data-action="togglePause">Duraklat</button>
+            <button type="button" data-jump="10">10 sn ileri</button>
+            <button type="button" data-action="skip">Şarkıyı atla</button>
+            <button type="button" data-action="cycleLoop" id="loop"></button>
+          </div>
+          <span class="time" id="duration"></span>
+        </div>
+      </section>
+    </div>
+  </section>
+
+  <section data-page="cuzdan" data-scene="cuzdan" aria-label="Cüzdan" hidden>
+    <div class="purse" data-desk>
+      <h1>Cebinde <span id="balance">…</span></h1>
+      <div class="actions">
+        <form data-command="daily"><button class="primary">Günlük harçlığını al</button></form>
+        <form data-command="work"><button class="quiet">İşe git</button></form>
+      </div>
+      <div class="reply" role="status" hidden></div>
+    </div>
+
+    <div class="drawer" id="drawer-shop" data-desk hidden>
+      <div class="reply" role="status" hidden></div>
+      <ul id="shop" aria-label="Dükkân"></ul>
+    </div>
+
+    <div class="drawer" id="drawer-send" data-desk hidden>
+      <form data-command="gonder" class="fields">
+        <label>Kime <select name="user" data-members required></select></label>
+        <label>Kaç TL <input name="miktar" type="number" min="1" step="1" inputmode="numeric" required></label>
+        <button class="primary">Gönder</button>
+      </form>
+      <div class="reply" role="status" hidden></div>
+    </div>
+
+    <div class="drawer" id="drawer-rob" data-desk hidden>
+      <p>Tutarsa cebinden para aşırırsın. Yakalanırsan tazminatı sen ödersin.</p>
+      <form data-command="soygun" class="fields">
+        <label>Kimi <select name="user" data-members required></select></label>
+        <button class="primary">Cebine el at</button>
+      </form>
+      <div class="reply" role="status" hidden></div>
+    </div>
+
+    <div class="strip">
+      <div class="tabs" id="drawers">
+        <button type="button" aria-expanded="false" aria-controls="drawer-shop">Dükkân</button>
+        <button type="button" aria-expanded="false" aria-controls="drawer-send">Para gönder</button>
+        <button type="button" aria-expanded="false" aria-controls="drawer-rob">Soygun</button>
+      </div>
+      <p id="inflation"></p>
+    </div>
+  </section>
+
+  <!-- shortcut: Sıralama ve Eğlence çalışır, kendi tasarımları sırayla yapılacak. -->
+    <section data-page="siralama" data-scene="siralama" data-plain aria-label="Sıralama" hidden>
+      <h1 id="level"></h1>
+      <progress id="xp" aria-labelledby="xp-text"></progress>
+      <p id="xp-text"></p>
+      <div class="split even">
+        <section>
+          <h2 id="rich-heading">En zenginler</h2>
+          <table aria-labelledby="rich-heading">
+            <thead><tr><th scope="col">Sıra</th><th scope="col">Üye</th><th scope="col" class="num">Bakiye</th></tr></thead>
+            <tbody id="rich"></tbody>
+          </table>
+        </section>
+        <section>
+          <h2 id="active-heading">En çok konuşanlar</h2>
+          <table aria-labelledby="active-heading">
+            <thead><tr><th scope="col">Sıra</th><th scope="col">Üye</th><th scope="col" class="num">Seviye</th><th scope="col" class="num">XP</th></tr></thead>
+            <tbody id="active"></tbody>
+          </table>
+        </section>
+      </div>
+    </section>
+
+    <section data-page="eglence" data-scene="eglence" data-plain aria-label="Eğlence" hidden>
+      <h1>Bota ne yaptıralım?</h1>
+      <div class="fun" data-desk>
+        <div class="picker" id="picker" role="group" aria-label="Eğlence komutları"></div>
+        <div>
+          <form class="fields" id="fun-form"></form>
+          <div class="reply sign" role="status"></div>
+        </div>
+      </div>
+    </section>
+
+  <section data-page="komutlar" data-scene="komutlar" aria-label="Komutlar" hidden>
+    <h1 class="unseen">Discord'da yazabileceğin komutlar</h1>
+    <div id="art" aria-hidden="true"></div>
+    <div id="command" aria-live="polite">
+      <h2 id="command-name"></h2>
+      <p id="command-args"></p>
+      <p id="command-text"></p>
+      <p id="command-hint"></p>
+    </div>
+    <p id="no-command" role="status" hidden></p>
+    <div id="names" role="group" aria-label="Komutlar"></div>
+    <div class="strip">
+      <div class="tabs" id="kinds" role="group" aria-label="Kategoriler"></div>
+      <input id="search" type="search" placeholder="Komut ara" aria-label="Komut ara" autocomplete="off">
+    </div>
+  </section>
+
+  <p id="demo" hidden>Deneme sürümü: üyeler ve bakiyeler örnektir, Discord'daki gerçek hesaplara dokunmaz.</p>
+  </main>
+</body>
+</html>

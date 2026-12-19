@@ -30,6 +30,8 @@ function kategoridekiler(client, klasor) {
 }
 
 module.exports = {
+  KATEGORILER,
+  formatUsage,
   data: new SlashCommandBuilder()
     .setName('help')
     .setDescription('Komutları listele. Kategori ya da komut adı verirsen detay gösterir.')
