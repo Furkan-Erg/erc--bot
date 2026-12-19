@@ -1,8 +1,8 @@
-// Şarkı adıyla yapılan aramada sonuçları gösterip kişinin seçmesini bekler. İki görünümü var:
-// `!play`de en yakın sonuç ve liste, şarkı arama kanalında (sarkiKanali.js) resimli ilk beş sonuç.
+// Şarkı adıyla arama. `!play` ilk sonucu sormadan çalar; şarkı arama kanalı (sarkiKanali.js) resimli ilk beş
+// sonucu gösterip kişinin seçmesini bekler.
 const {
   ActionRowBuilder, ButtonBuilder, ButtonStyle, ContainerBuilder, SectionBuilder, SeparatorBuilder,
-  StringSelectMenuBuilder, ThumbnailBuilder,
+  ThumbnailBuilder,
 } = require('discord.js');
 const { ara } = require('./arama');
 const { duzMetin, govde, metin } = require('./kutu');
@@ -26,20 +26,6 @@ const bolum = (s, yazi) =>
 const dugme = (id, etiket) => new ButtonBuilder().setCustomId(PREFIX + id).setLabel(etiket).setStyle(ButtonStyle.Secondary);
 const satir = (...parcalar) => new ActionRowBuilder().addComponents(...parcalar);
 
-function enYakinKutusu([ilk, ...digerleri], saniye) {
-  const kutu = new ContainerBuilder()
-    .addSectionComponents(bolum(ilk, `-# En yakın sonuç\n### ${duzMetin(ilk.title)}\n${duzMetin(bilgi(ilk))}`))
-    .addActionRowComponents(satir(dugme('0', 'Bunu çal'), dugme('vazgec', 'Vazgeç')));
-  if (digerleri.length > 0) {
-    const liste = new StringSelectMenuBuilder()
-      .setCustomId(`${PREFIX}liste`)
-      .setPlaceholder('Başka bir sonuç seç')
-      .addOptions(digerleri.map((s, i) => ({ label: s.title.slice(0, 100), description: bilgi(s).slice(0, 100), value: String(i + 1) })));
-    kutu.addSeparatorComponents(new SeparatorBuilder()).addActionRowComponents(satir(liste));
-  }
-  return govde(kutu.addTextDisplayComponents(metin(`-# ${saniye} saniye içinde seçmezsen en yakın sonuç çalar.`)));
-}
-
 function listeKutusu(sorgu, sonuclar, kim, saniye) {
   return govde(
     new ContainerBuilder()
@@ -51,7 +37,7 @@ function listeKutusu(sorgu, sonuclar, kim, saniye) {
   );
 }
 
-/** Arayan kişinin seçtiği sıra numarası; vazgeçtiyse ya da mesaj silindiyse 'vazgec', süre dolduysa 'sure'. */
+/** Arayan kişinin seçtiği sıra numarası; süre dolduysa ya da mesaj silindiyse null. */
 function secimBekle(mesaj, userId, saniye) {
   return new Promise((coz) => {
     const toplayici = mesaj.createMessageComponentCollector({ time: saniye * 1000 });
@@ -61,12 +47,11 @@ function secimBekle(mesaj, userId, saniye) {
         return;
       }
       i.deferUpdate().catch(() => {});
-      const deger = i.isStringSelectMenu() ? i.values[0] : i.customId.slice(PREFIX.length);
-      coz(deger === 'vazgec' ? deger : Number(deger));
+      coz(Number(i.customId.slice(PREFIX.length)));
       toplayici.stop();
     });
-    toplayici.on('end', (_, neden) => coz(neden === 'time' ? 'sure' : 'vazgec')); // seçimden sonra etkisizdir
+    toplayici.on('end', () => coz(null)); // seçimden sonra etkisizdir
   });
 }
 
-module.exports = { sarkiAra, enYakinKutusu, listeKutusu, secimBekle };
+module.exports = { sarkiAra, listeKutusu, secimBekle };

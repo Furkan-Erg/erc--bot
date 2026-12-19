@@ -5,6 +5,7 @@ const panel = require('../music/panel');
 const { duzMetin } = require('../music/kutu');
 const { videoIdOf } = require('../music/ytdlp');
 const site = require('../web/start');
+const help = require('../commands/utility/help');
 const { ActionRowBuilder, ButtonBuilder, ButtonStyle } = require('discord.js');
 const { ayniKanaldaMi } = require('../utils/permissions');
 
@@ -49,6 +50,11 @@ const panelden = (i) => (i.isButton?.() || i.isStringSelectMenu?.() || i.isModal
 module.exports = {
   name: 'interactionCreate',
   async execute(interaction) {
+    if (interaction.isButton() && interaction.customId.startsWith(help.PREFIX)) {
+      const yeniSayfa = help.sayfa(interaction.client, interaction.customId.slice(help.PREFIX.length));
+      await interaction.update(yeniSayfa).catch((err) => logger.warn(`Komut listesi açılamadı: ${err.message}`));
+      return;
+    }
     if (!panelden(interaction)) return;
 
     const aksiyon = interaction.customId.slice(panel.PREFIX.length);

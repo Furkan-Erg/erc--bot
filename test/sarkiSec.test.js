@@ -1,4 +1,4 @@
-// Adla aramada seçim: !play listesi ve şarkı-ara kanalı. YouTube ve Discord taklittir.
+// Adla arama: !play ilk sonucu çalar, şarkı-ara kanalı seçtirir. YouTube ve Discord taklittir.
 process.env.DISCORD_TOKEN ||= 'test';
 const { test, beforeEach, mock } = require('node:test');
 const assert = require('node:assert/strict');
@@ -37,7 +37,7 @@ function kanalKur(name = 'müzik') {
 }
 const metinler = (p) => JSON.stringify(p.components.map((k) => k.toJSON()));
 const basis = (deger, userId = '7', yanitlar = []) => ({
-  user: { id: userId }, customId: `ara:${deger}`, values: [String(deger)], isStringSelectMenu: () => false,
+  user: { id: userId }, customId: `ara:${deger}`,
   deferUpdate: async () => {}, reply: async (p) => yanitlar.push(p),
 });
 async function bekleyiciyiBekle(mesaj) {
@@ -63,31 +63,18 @@ beforeEach(() => {
   sonuclar = [1, 2, 3, 4, 5, 6].map(video);
 });
 
-test('!play: süre dolarsa en yakın sonuç, seçilirse seçilen çalar, vazgeçilirse hiçbiri', async () => {
-  for (const [yap, beklenen] of [
-    [(c) => c.emit('end', null, 'time'), ['Şarkı 1']],
-    [(c) => c.emit('collect', basis(3)), ['Şarkı 4']],
-    [(c) => c.emit('collect', basis('vazgec')), []],
-  ]) {
-    eklenen.length = 0;
-    const kanal = kanalKur();
-    const is = oynat(kanal, 'plastic love');
-    yap(await bekleyiciyiBekle(kanal.mesaj));
-    await is;
-    assert.deepEqual(eklenen, beklenen);
-  }
-});
-
-test('!play: başkasının basması seçim sayılmaz', async () => {
+test('!play: adla aramada sormadan ilk sonuç çalar, sonuç yoksa söyler', async () => {
   const kanal = kanalKur();
-  const is = oynat(kanal, 'plastic love');
-  const bekleyici = await bekleyiciyiBekle(kanal.mesaj);
-  const yanitlar = [];
-  bekleyici.emit('collect', basis(2, '99', yanitlar));
-  assert.ok(yanitlar[0].ephemeral);
-  bekleyici.emit('collect', basis(1));
-  await is;
-  assert.deepEqual(eklenen, ['Şarkı 2']);
+  await oynat(kanal, '505');
+  assert.deepEqual(eklenen, ['Şarkı 1']);
+  assert.equal(kanal.mesaj.bekleyici, undefined);
+  assert.equal(kanal.gonderilen.length, 1);
+
+  sonuclar = [];
+  const bos = kanalKur();
+  await oynat(bos, '505');
+  assert.match(bos.mesaj.icerik.embeds[0].data.description, /bulamadım/);
+  assert.deepEqual(eklenen, ['Şarkı 1']);
 });
 
 test('şarkı-ara: yazılan ad aranır, beş sonuç çıkar, numarası sıraya girer, yazı silinir', async () => {
@@ -100,6 +87,9 @@ test('şarkı-ara: yazılan ad aranır, beş sonuç çıkar, numarası sıraya g
   const bekleyici = await bekleyiciyiBekle(kanal.mesaj);
   const liste = metinler(kanal.mesaj.icerik);
   assert.ok(liste.includes('5. Şarkı 5') && !liste.includes('Şarkı 6'));
+  const yanitlar = [];
+  bekleyici.emit('collect', basis(2, '99', yanitlar)); // başkasının basması seçim sayılmaz
+  assert.ok(yanitlar[0].ephemeral);
   bekleyici.emit('collect', basis(1));
   await is;
   assert.ok(silindi);

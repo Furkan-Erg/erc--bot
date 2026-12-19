@@ -29,10 +29,10 @@ test('panel: kapak, duraklat + çubuk + atla satırı, altında benzerleri + dö
 });
 
 test('panel: çubuk konumu gösterir, taşmaz, uzun sürede kısalır', () => {
-  assert.equal(cubuk(durum(0)), '0:00 ●────── 1:40');
-  assert.equal(cubuk(durum(50)), '0:50 ━━━●─── 1:40');
-  assert.equal(cubuk(durum(130)), '2:10 ━━━━━━● 1:40');
-  assert.equal(cubuk(durum(4000, { duration: 10938 })), '1:06:40 ━●── 3:02:18');
+  assert.equal(cubuk(durum(0)), `0:00 ●${'─'.repeat(12)} 1:40`);
+  assert.equal(cubuk(durum(50)), `0:50 ${'━'.repeat(6)}●${'─'.repeat(6)} 1:40`);
+  assert.equal(cubuk(durum(130)), `2:10 ${'━'.repeat(12)}● 1:40`);
+  assert.equal(cubuk(durum(4000, { duration: 10938 })), `1:06:40 ${'━'.repeat(3)}●${'─'.repeat(5)} 3:02:18`);
   for (const duration of [null, 0, undefined]) assert.equal(cubuk(durum(65, { duration })), '1:05');
 });
 

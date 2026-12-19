@@ -46,14 +46,15 @@ function konumCoz(yazi) {
   return temiz.split(':').reduce((toplam, parca) => toplam * 60 + Number(parca), 0);
 }
 
-// "1:20 ━━●─── 3:45". Çizgi, süre yazısı uzadıkça kısalır: düğmeler telefonda tek satıra ancak böyle sığıyor.
+// "1:20 ━━●─── 3:45". Duraklat, çubuk ve atla birlikte kapak resmi kadar (320 piksel) yer kaplar; süre yazısı
+// uzadıkça çizgi kısalır ki satır taşmasın.
 // Süresi bilinmeyen yayında yalnız geçen süre yazılır.
 function konumMetni(state) {
   const gecen = elapsedSaniye(state);
   const toplam = state.current?.duration;
   if (!Number.isFinite(toplam) || toplam <= 0) return sureMetni(gecen);
   const [bas, son] = [sureMetni(gecen), sureMetni(toplam)];
-  const uzunluk = Math.max(4, 13 - Math.ceil((bas.length + son.length) * 0.65));
+  const uzunluk = 19 - Math.ceil((bas.length + son.length) * 0.65);
   const dolu = Math.round(Math.min(1, gecen / toplam) * (uzunluk - 1));
   return `${bas} ${'━'.repeat(dolu)}●${'─'.repeat(uzunluk - 1 - dolu)} ${son}`;
 }

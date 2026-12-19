@@ -1,13 +1,11 @@
 const { SlashCommandBuilder, PermissionFlagsBits } = require('discord.js');
 const { getInfo, getPlaylist, kisaHata, MAX_PLAYLIST } = require('../../music/ytdlp');
 const { duzMetin, notKutusu } = require('../../music/kutu');
-const { enYakinKutusu, sarkiAra, secimBekle } = require('../../music/sarkiSec');
+const { sarkiAra } = require('../../music/sarkiSec');
 const config = require('../../config');
 const { errorEmbed } = require('../../utils/embeds');
 const musicManager = require('../../music/musicManager');
 const logger = require('../../utils/logger');
-
-const SECIM_SN = 15;
 
 function isYoutubeUrl(str) {
   return /^(https?:\/\/)?(www\.|m\.|music\.)?(youtube\.com|youtu\.be)\//i.test(str);
@@ -68,7 +66,7 @@ function sesEngeli(guild, voiceChannel) {
 
 /** Şarkıları sıraya ekler. `metin` kişiye gösterilecek sonuç, `hata` eklenemediyse true. */
 function sirayaEkle({ guild, voiceChannel, channel, user }, sarkilar) {
-  // Kişi şarkı seçerken kanaldan çıkmış ya da bot başka kanala geçmiş olabilir.
+  // Kişi arama sürerken ya da şarkı seçerken kanaldan çıkmış ya da bot başka kanala geçmiş olabilir.
   const engel = sesEngeli(guild, voiceChannel);
   if (engel) return { hata: true, metin: engel };
 
@@ -118,7 +116,7 @@ module.exports = {
     let sarkilar;
     const cozumlemeBas = Date.now();
     try {
-      sarkilar = await (isYoutubeUrl(query) ? resolveTracks(query) : sarkiAra(query));
+      sarkilar = await (isYoutubeUrl(query) ? resolveTracks(query) : sarkiAra(query).then((bulunan) => bulunan.slice(0, 1))); // sormadan en yakını
       logger.info(`!play çözümleme ${Date.now() - cozumlemeBas} ms (sorgu: "${query}")`);
     } catch (err) {
       // Hata yutulunca "çekemedim" mesajının sebebi loglarda görünmüyordu.
@@ -131,17 +129,7 @@ module.exports = {
       return;
     }
 
-    // Bağlantı verildiyse ne istendiği belli, sorulmaz. Adla aramada seçim yapılmazsa ilk sonuç çalar.
-    if (!isYoutubeUrl(query)) {
-      const secim = await secimBekle(await interaction.editReply(enYakinKutusu(sarkilar, SECIM_SN)), user.id, SECIM_SN);
-      if (secim === 'vazgec') {
-        await interaction.editReply(notKutusu('Vazgeçildi.')).catch(() => {}); // mesaj silinmiş olabilir
-        return;
-      }
-      sarkilar = [sarkilar[secim === 'sure' ? 0 : secim]];
-    }
-
-    // Seçim beklerken kişi başka kanala geçmiş olabilir; güncel kanalı okunur.
+    // Arama sürerken kişi başka kanala geçmiş olabilir; güncel kanalı okunur.
     const sonuc = sirayaEkle({ guild, voiceChannel: interaction.member?.voice?.channel, channel, user }, sarkilar);
     await interaction.editReply(notKutusu(sonuc.metin));
   },
