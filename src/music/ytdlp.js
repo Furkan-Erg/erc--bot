@@ -38,6 +38,8 @@ function cerezVar() {
 // istenir. 2026-12'de yt-dlp 2026.11.23 ile denendi: ilki yalnız ses (Opus), ötekiler 360p video verdi.
 // web_embedded bilerek yok: parça parça indirip çalışma klasörüne ortak adlı geçici dosya yazıyor.
 const YEDEK_ISTEMCILER = ['ios_downgraded', 'tv_simply', 'mweb'];
+// Her yeniden deneme, kullanıcı !play'i tekrar yazmış gibi normal istekle (null) başlar; o da reddedilirse yedeğe geçer.
+const YENIDEN_DENEME_ADIMLARI = YEDEK_ISTEMCILER.map((yedek) => [null, yedek]);
 const dogrulamaHatasiMi = (err) => /Sign in to confirm you.?re not a bot/i.test(String(err?.message ?? err ?? ''));
 
 // Dönen `temizle` süreç bittiğinde (başarılı ya da hatalı) çağrılır.
@@ -135,7 +137,7 @@ async function getInfo(url) {
     stdout = await sor(null);
   } catch (err) {
     if (!dogrulamaHatasiMi(err)) throw err;
-    for (const istemci of YEDEK_ISTEMCILER) stdout ??= await sor(istemci).catch(() => undefined);
+    for (const istemci of YENIDEN_DENEME_ADIMLARI.flat()) stdout ??= await sor(istemci).catch(() => undefined);
     if (stdout === undefined) throw err;
   }
   const [videoUrl, title, sureStr] = stdout.trim().split('\n');
@@ -519,6 +521,6 @@ module.exports = {
   kisaHata,
   yenidenDenenebilirMi,
   dogrulamaHatasiMi,
-  YEDEK_ISTEMCILER,
+  YENIDEN_DENEME_ADIMLARI,
   MAX_PLAYLIST,
 };
