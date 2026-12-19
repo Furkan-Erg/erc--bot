@@ -6,7 +6,7 @@ Memeler, mini oyunlar/ekonomi, YouTube'dan müzik ve moderasyon araçlarıyla do
 
 - **Meme:** `!meme`, `!caption`
 - **Eğlence:** `!sallama`, `!sok`, `!capsle`, `!eksi`
-- **Müzik:** `!play`, `!skip`, `!stop`, `!pause`, `!resume`, `!queue`, `!np`
+- **Müzik:** `!play`, `!skip`, `!stop`, `!pause`, `!resume`, `!queue`, `!np`. Adı **şarkı-ara** olan bir yazı kanalı açarsan oraya yazılan her şey aramadır, `!play` gerekmez (normal sohbet o kanalda yapılamaz).
 - **Moderasyon/Yardımcı:** `!warn`, `!warnings`, `!poll`, `!remind`, `!ping`, `!userinfo`, `!serverinfo`, `!help`
 - **Oyunlar/Ekonomi:** `!balance`, `!daily`, `!work`, `!slots`, `!blackjack`, `!trivia`, `!cs2`, `!lineup`, `!oyun`, `!leaderboard`
 - Bir üye katıldığında karşılama mesajı (`WELCOME_CHANNEL_ID` ayarlıysa)
@@ -19,7 +19,7 @@ Sunucunda tüm komutları ve kullanım şeklini görmek için `!help` yaz. Argü
 2. **Bot** sekmesinde bir bot kullanıcısı oluştur, **token**'ı kopyala (bu `DISCORD_TOKEN`).
 3. **Bot → Privileged Gateway Intents** altında **Server Members Intent** (karşılama mesajları, üye aramaları) ve **Message Content Intent**'i (önekli komutları okumak için zorunlu, örn. `!meme`) etkinleştir.
 4. **OAuth2 → General** altında **Application ID**'yi kopyala (bu `CLIENT_ID`, referans/ileride kullanım için tutulur).
-5. **OAuth2 → URL Generator** altında `bot` scope'unu seç (slash komut olmadığı için `applications.commands` gerekmez), izinler: Moderate Members, Manage Messages, Send Messages, Embed Links, Attach Files, Add Reactions, Read Message History, Connect, Speak (son ikisi `!play` müzik komutu için sesli kanala bağlanabilmek adına gerekli). Oluşan URL ile botu sunucuna davet et.
+5. **OAuth2 → URL Generator** altında `bot` scope'unu seç (slash komut olmadığı için `applications.commands` gerekmez), izinler: Moderate Members, Manage Messages, Send Messages, Embed Links, Attach Files, Add Reactions, Read Message History, Connect, Speak (son ikisi `!play` müzik komutu için sesli kanala bağlanabilmek adına gerekli), Set Voice Channel Status (isteğe bağlı: ses kanalının altında çalan şarkının adı yazar). Oluşan URL ile botu sunucuna davet et.
 6. Sunucunun ID'sini kopyala (Discord'da Geliştirici Modunu aç, sunucu ikonuna sağ tıkla → Sunucu ID'sini Kopyala) — bu `GUILD_ID`.
 
 ## 2. Ortam değişkenlerini ayarla

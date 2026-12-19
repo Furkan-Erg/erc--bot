@@ -6,6 +6,7 @@ const afkRepo = require('../database/repositories/afkRepo');
 const levelsRepo = require('../database/repositories/levelsRepo');
 const economyRepo = require('../database/repositories/economyRepo');
 const { levelInfo } = require('../utils/levels');
+const sarkiKanali = require('../music/sarkiKanali');
 
 const XP_COOLDOWN_MS = 60_000;
 const MIN_XP = 10;
@@ -139,6 +140,10 @@ module.exports = {
     if (message.guild) {
       try {
         await handleAfk(message, isCommand);
+        if (!isCommand && sarkiKanali.sarkiKanaliMi(message.channel)) {
+          await sarkiKanali.isle(message);
+          return;
+        }
         if (!isCommand) await awardXp(message);
       } catch (err) {
         logger.error('Mesaj kancaları çalışırken hata oluştu', err);

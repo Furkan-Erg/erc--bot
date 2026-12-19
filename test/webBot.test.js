@@ -127,6 +127,23 @@ test('bot oynatıcısı: siteden eklenen şarkı botun sırasına girer, kuralla
   assert.ok(degisim >= once + 2);
 });
 
+test('sıradan seçme: seçilene geçilir, öncekiler atlanır, sıra değiştiyse yanlış şarkı çalmaz', (t) => {
+  const { guild } = sunucuKur();
+  const p = createBotPlayer(guild);
+  t.after(() => musicManager.stop('g'));
+  const pyo = { id: '1', username: 'u1' };
+  for (const id of ['aaaaaaaaaaa', 'bbbbbbbbbbb', 'ccccccccccc', 'ddddddddddd']) p.add(sarki(id), pyo);
+  const sira = () => musicManager.getState('g').queue.map((s) => s.title[0]).join('');
+
+  assert.equal(musicManager.siradanGec('g', 0, 'zzzzzzzzzzz'), false);
+  assert.equal(sira(), 'BCD');
+  assert.equal(musicManager.siradanGec('g', 0, 'ccccccccccc'), true); // numara eskimiş, video kimliği doğru
+  assert.equal(sira(), 'CD');
+  musicManager.setLoop('g', 'kuyruk');
+  assert.equal(musicManager.siradanGec('g', 1, 'ddddddddddd'), true);
+  assert.equal(sira(), 'DC'); // sıra tekrarında atlanan sona gider
+});
+
 test('bot oynatıcısı: duraklatma ve sarma botun konumuna göre yapılır', (t) => {
   const { guild } = sunucuKur();
   const p = createBotPlayer(guild);
