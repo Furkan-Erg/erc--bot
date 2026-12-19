@@ -98,6 +98,7 @@ async function sendPanel(state) {
 // Duraklatma, döngü, karıştırma gibi durum değişiklikleri panelde yerinde güncelleniyor.
 async function refreshPanel(guildId) {
   bildir(guildId);
+  siradakiniHazirla(guildId); // sırayı değiştiren her işlem paneli tazeler
   await paneliDuzenle(getState(guildId));
 }
 
@@ -142,6 +143,8 @@ function destroyState(guildId) {
   removePanel(state);
   state.onbellek?.temizle();
   state.onbellek = null;
+  state.hazir?.birak();
+  state.hazir = null;
   try {
     state.killStream?.();
     state.player.stop(true);
@@ -271,21 +274,28 @@ function mixGetir(state, seed) {
   const id = ytdlp.videoIdOf(seed?.url);
   if (!id) return Promise.resolve([]);
 
-  if (state.mixOnbellek?.id !== id) {
-    const onbellek = { id, adaylar: null };
-    onbellek.adaylar = ytdlp.getMix(id).catch((err) => {
+  if (!state.mixOnbellek.has(id)) {
+    const adaylar = ytdlp.getMix(id).catch((err) => {
       logger.error(`Otomatik oynatma için Mix listesi çekilemedi (video: ${id})`, err);
-      if (state.mixOnbellek === onbellek) state.mixOnbellek = null;
+      state.mixOnbellek.delete(id);
       return [];
     });
-    state.mixOnbellek = onbellek;
+    state.mixOnbellek.set(id, adaylar);
   }
-  return state.mixOnbellek.adaylar;
+  return state.mixOnbellek.get(id);
 }
 
-// YouTube'un otomatik oynatmasındaki gibi son çalınan şarkının Mix'inden henüz çalınmamış ilk şarkıyı seçer.
+// Kullanıcının açtığı son şarkının ve son çalanın Mix'leri; yalnız bu ikisi saklanır.
+function mixleriGetir(state) {
+  const kaynaklar = [state.sonIstenen ?? state.sonCalinan, state.sonCalinan];
+  const gerekli = kaynaklar.map((t) => ytdlp.videoIdOf(t?.url));
+  for (const id of state.mixOnbellek.keys()) if (!gerekli.includes(id)) state.mixOnbellek.delete(id);
+  return Promise.all(kaynaklar.map((t) => mixGetir(state, t)));
+}
+
+// YouTube'un Mix'lerinden, kullanıcının açtığı şarkıya en yakın ve henüz çalınmamış şarkıyı seçer.
 async function otomatikSarkiBul(state) {
-  const adaylar = await mixGetir(state, state.sonCalinan);
+  const adaylar = kalite.ortaklariOneAl(...(await mixleriGetir(state)));
   const yeniler = adaylar.filter((t) => {
     const id = ytdlp.videoIdOf(t.url);
     return id && !state.calinanlar.includes(id) && !(t.duration > OTOMATIK_MAX_SURE_SN);
@@ -296,7 +306,67 @@ async function otomatikSarkiBul(state) {
 }
 
 function otomatikOnYukle(state) {
-  if (state.autoplay && state.queue.length === 0 && state.sonCalinan) mixGetir(state, state.sonCalinan);
+  if (state.autoplay && state.queue.length === 0 && state.sonCalinan) mixleriGetir(state);
+}
+
+// Şarkıyı arka planda belleğe indirir. `onbellek` hazır olunca çözülür; indirilemezse ya da Opus değilse null olur
+// (şarkı sırası gelince her zamanki yoldan, yeniden denemelerle açılır; kanala bir şey yazılmaz).
+function oncedenIndir(state, track) {
+  let onb = null;
+  let birakildi = false;
+  const { stream, kill } = ytdlp.createStream(track.url, (err) => {
+    logger.warn(`Sıradaki şarkı önceden hazırlanırken hata [${track.title}]: ${err.message}`);
+    if (onb && state.onbellek === onb && state.current) akisKoptu(state, state.current, err); // bu arada çalmaya başlamış
+    else if (onb) onb.eksik = true;
+  }, null, true);
+  const birak = () => {
+    birakildi = true;
+    kill();
+    onb?.temizle();
+  };
+  const onbellek = akisiTani(stream)
+    .then(({ stream: kaynak, type }) => {
+      if (!birakildi && type === StreamType.WebmOpus) return (onb = paketOnbellegi.onbellekKur(track.url, kaynak, kill));
+      kill();
+      return null;
+    })
+    .catch(() => {
+      kill();
+      return null;
+    });
+  return { url: track.url, onbellek, birak };
+}
+
+// Çalan şarkı başlar başlamaz sıradakini belleğe indirir; geçişte ~10 sn'lik YouTube beklemesi olmaz. Sıra değişince
+// yeniden çağrılır: hazırlanan artık sıradaki değilse bırakılır. Aynı anda en fazla bir şarkı hazır tutulur.
+async function siradakiniHazirla(guildId) {
+  const state = getState(guildId);
+  const calan = state?.current;
+  // Çalan şarkının kendisi açılırken onunla yarışmasın; çalmaya başlayınca playNext yeniden çağırır.
+  if (!calan || state.player.state.status === AudioPlayerStatus.Idle) return;
+
+  let sonraki = state.loop === 'sarki' ? null : state.queue[0];
+  const otomatik = () => state.autoplay && state.loop === 'kapali' && state.queue.length === 0;
+  if (otomatik()) {
+    sonraki = await otomatikSarkiBul(state);
+    if (getState(guildId) !== state || state.current !== calan || !otomatik()) return;
+  }
+  if (sonraki?.url === calan.url || !paketOnbellegi.onbellegeUygunMu(sonraki?.duration)) sonraki = null;
+  if (state.hazir?.url === sonraki?.url) return;
+  state.hazir?.birak();
+  state.hazir = sonraki && oncedenIndir(state, sonraki);
+}
+
+// Çalmaya başlamış şarkının indirmesi yarıda koptu.
+function akisKoptu(state, track, err) {
+  logger.error('yt-dlp hatası', err);
+  // Döngü modunda bozuk şarkı sonsuza kadar yeniden denenmesin.
+  track.failed = true;
+  // İndirme yarıda kesildiyse bellekteki paketler eksiktir: tekrar çalma/sarma bunlara güvenmesin.
+  if (state.onbellek?.url === track.url) state.onbellek.eksik = true;
+  if (state.current === track) {
+    state.textChannel.send(`⚠️ **${track.title}** çekilemedi: ${ytdlp.kisaHata(err)}.`).catch(() => {});
+  }
 }
 
 function calinanlaraEkle(state, track) {
@@ -335,18 +405,8 @@ async function akisBaslat(state, next, guildId) {
     let baslangicHatasi = null;
     const { stream, kill, stderrSon, kapandi } = ytdlp.createStream(next.url, (err) => {
       // Başlangıçtaki hatalar aşağıda (deneme döngüsünde) ele alınır; akış başladıktan sonraki kopmalar burada.
-      if (!basladi) {
-        baslangicHatasi = err;
-        return;
-      }
-      logger.error('yt-dlp hatası', err);
-      // Döngü modunda bozuk şarkı sonsuza kadar yeniden denenmesin.
-      next.failed = true;
-      // İndirme yarıda kesildiyse bellekteki paketler eksiktir: tekrar çalma/sarma bunlara güvenmesin.
-      if (state.onbellek?.url === next.url) state.onbellek.eksik = true;
-      if (state.current === next) {
-        state.textChannel.send(`⚠️ **${next.title}** çekilemedi: ${ytdlp.kisaHata(err)}.`).catch(() => {});
-      }
+      if (basladi) akisKoptu(state, next, err);
+      else baslangicHatasi = err;
     }, istemci);
     state.killStream = kill;
 
@@ -420,6 +480,13 @@ async function playNext(guildId) {
       state.textChannel.send('♾️ Otomatik oynatma için yeni bir şarkı bulamadım.').catch(() => {});
     }
   }
+  // Önceden indirilen şarkı buysa kullanılır, değilse bırakılır.
+  let { hazir } = state;
+  state.hazir = null;
+  if (hazir && hazir.url !== next?.url) {
+    hazir.birak();
+    hazir = null;
+  }
   if (!next) {
     state.current = null;
     bildir(guildId);
@@ -445,8 +512,10 @@ async function playNext(guildId) {
   next.seekOffsetMs = 0;
   next.sarmaNotu = null;
   state.sonCalinan = next;
+  if (next.requestedBy !== OTOMATIK_EKLEYEN) state.sonIstenen = next;
   calinanlaraEkle(state, next);
   state.killStream?.();
+  state.killStream = hazir?.birak; // atlanır ya da durdurulursa hazırlık da kesilir
 
   // Önceki şarkının paket önbelleği: aynı şarkı yeniden çalınıyorsa (tekrar modu) YouTube'a gitmeden oradan çalınır,
   // değilse bellek bırakılır.
@@ -481,7 +550,28 @@ async function playNext(guildId) {
       state.player.play(createAudioResource(tekrarOnbellek.okuyucu(0), { inputType: StreamType.Opus }));
       sendPanel(state);
       otomatikOnYukle(state);
+      siradakiniHazirla(guildId);
       return;
+    }
+
+    if (hazir) {
+      const onb = await hazir.onbellek; // indirme sürüyorsa baştan başlamak yerine onu bekler
+      if (getState(guildId) !== state || state.current !== next || state.skipRequested) {
+        hazir.birak();
+        if (getState(guildId) === state && state.current === next) playNext(guildId);
+        return;
+      }
+      if (onb && !onb.eksik && !onb.temizlendi) {
+        state.onbellek = onb;
+        state.killStream = onb.kill;
+        logger.info(`Önceden hazırlanmış şarkı çalınıyor [${next.title}]`);
+        state.player.play(createAudioResource(onb.okuyucu(0), { inputType: StreamType.Opus }));
+        sendPanel(state);
+        otomatikOnYukle(state);
+        siradakiniHazirla(guildId);
+        return;
+      }
+      hazir.birak();
     }
 
     const baslatilan = await akisBaslat(state, next, guildId);
@@ -517,6 +607,7 @@ async function playNext(guildId) {
     state.player.play(resource);
     sendPanel(state);
     otomatikOnYukle(state);
+    siradakiniHazirla(guildId);
   } catch (err) {
     logger.error('Şarkı çalınırken hata oluştu', err);
     state.killStream?.();
@@ -587,14 +678,16 @@ function createState(guild, voiceChannel, textChannel) {
     autoplay: false,
     otomatikAraniyor: false,
     sonCalinan: null,
+    sonIstenen: null,
     calinanlar: [],
-    mixOnbellek: null,
+    mixOnbellek: new Map(),
     skipRequested: false,
     leaveTimer: null,
     queueBittiTimer: null,
     panelMessage: null,
     durumKanali: null,
     onbellek: null,
+    hazir: null,
     denenenBolgeler: [],
     sonBolge: null,
     duzYenidenDenendi: false,
@@ -646,11 +739,12 @@ function skip(guildId) {
   const state = getState(guildId);
   if (!state) return;
   state.skipRequested = true;
+  const { killStream } = state; // duraklatılmışken stop() sıradakini hemen başlatır; onun hazırlığı kesilmesin
   // Normal stop() önce birkaç sessiz kare çalar; duraklatılmış oynatıcı kare işlemediği için hiç durmuyordu.
   state.player.stop(panel.duraklatilmis(state));
   // Şarkı henüz çalmıyorsa (yt-dlp ilk veriyi bekliyor) player boşta olduğu için stop() etkisiz kalıyordu ve
   // bayrak ancak 45 sn sonra okunuyordu. Akışı kesmek, bekleyen başlatmanın hemen vazgeçmesini sağlar.
-  state.killStream?.();
+  killStream?.();
 }
 
 // Panelin sıra listesinden seçilen şarkıya geçer, ondan öncekiler atlanır. Liste ekrandayken sıra değişmiş olabilir:
