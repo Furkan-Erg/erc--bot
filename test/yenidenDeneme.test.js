@@ -24,7 +24,7 @@ async function cal(t, sonuclar, atla = false) {
   });
   const textChannel = {
     async send(icerik) {
-      const mesaj = { icerik, silindi: false, async edit(yeni) { mesaj.icerik = yeni; return mesaj; }, async delete() { mesaj.silindi = true; } };
+      const mesaj = { icerik, gecmis: [icerik], silindi: false, async edit(yeni) { mesaj.icerik = yeni; mesaj.gecmis.push(yeni); return mesaj; }, async delete() { mesaj.silindi = true; } };
       mesajlar.push(mesaj);
       return mesaj;
     },
@@ -50,7 +50,8 @@ test('doğrulama: ikinci oynatıcı ses verince durur, deneme mesajı tektir ve 
 test('doğrulama: en fazla 3 kez yeniden denenir, sonunda asıl sebep yazılır', async (t) => {
   const { denenen, yazilar } = await cal(t, [DOGRULAMA, DOGRULAMA, 'Requested format is not available', DOGRULAMA, null]);
   assert.deepEqual(denenen, [null, ...ytdlp.YEDEK_ISTEMCILER]);
-  assert.match(yazilar.at(-1).icerik, /Sailor Song.*doğrulaması istedi/);
+  assert.deepEqual(yazilar[0].gecmis.map((y) => y.match(/\d\/3/)[0]), ['1/3', '2/3', '3/3']); // kanalda canlı izlenir
+  assert.match(yazilar.at(-1).icerik, /Sailor Song.*doğrulaması istedi.*3 kez yeniden denedim/);
 });
 
 test('kaldırılmış video yeniden denenmez, takılan bir kez denenir, atlanan bırakılır', async (t) => {

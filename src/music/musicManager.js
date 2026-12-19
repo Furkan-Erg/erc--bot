@@ -371,6 +371,7 @@ async function akisBaslat(state, next, guildId) {
       if (dogrulamaHatasi) istemci = ytdlp.YEDEK_ISTEMCILER[yedekSayisi++];
       if (dogrulamaHatasi ? !istemci : deneme >= AKIS_DENEME || !ytdlp.yenidenDenenebilirMi(hata)) {
         notSil();
+        if (dogrulamaHatasi) dogrulamaHatasi.yenidenDeneme = ytdlp.YEDEK_ISTEMCILER.length;
         throw dogrulamaHatasi ?? hata;
       }
 
@@ -509,7 +510,8 @@ async function playNext(guildId) {
     next.failed = true;
     // Durum bu arada yok edildiyse ya da şarkı değiştiyse kullanıcıya hata yazma, zinciri sürdürme.
     if (getState(guildId) !== state || state.current !== next) return;
-    state.textChannel.send(`⚠️ **${next.title}** çalınamadı: ${ytdlp.kisaHata(err)}. Sıradakine geçiyorum.`).catch(() => {});
+    const deneme = err.yenidenDeneme ? ` ${err.yenidenDeneme} kez yeniden denedim, olmadı.` : '';
+    state.textChannel.send(`⚠️ **${next.title}** çalınamadı: ${ytdlp.kisaHata(err)}.${deneme} Sıradakine geçiyorum.`).catch(() => {});
     playNext(guildId);
   }
 }
