@@ -37,6 +37,9 @@ function cerezVar() {
 // Bot doğrulaması isteğin geldiği YouTube oynatıcısına göre de değişir: reddedilen şarkı sırayla bunlarla yeniden
 // istenir. 2026-12'de yt-dlp 2026.11.23 ile denendi: ilki yalnız ses (Opus), ötekiler 360p video verdi.
 // web_embedded bilerek yok: parça parça indirip çalışma klasörüne ortak adlı geçici dosya yazıyor.
+// Normal istekte YouTube 5-6 sn'lik reklam süresi dolmadan sesi vermiyor; bu oynatıcıya reklam eklemiyor (2026-12:
+// ilk ses ~11 yerine ~4 sn, aynı Opus). Çerez desteklemediği için sunucuda reddedilebilir, o yüzden normal istekle yarışır.
+const HIZLI_ISTEMCI = 'visionos';
 const YEDEK_ISTEMCILER = ['ios_downgraded', 'tv_simply', 'mweb'];
 // Her yeniden deneme, kullanıcı !play'i tekrar yazmış gibi normal istekle (null) başlar; o da reddedilirse yedeğe geçer.
 const YENIDEN_DENEME_ADIMLARI = YEDEK_ISTEMCILER.map((yedek) => [null, yedek]);
@@ -480,7 +483,7 @@ async function createSeekStream(url, saniye, onError) {
 
 // `arkaPlan`: sıradaki şarkıyı önceden indiren süreç, çalan sesin işlemcisini çalmasın.
 function createStream(url, onError, istemci = null, arkaPlan = false) {
-  const { args, temizle } = baseArgs({ istemci });
+  const { args, temizle } = baseArgs({ istemci, cerez: istemci !== HIZLI_ISTEMCI });
   const proc = spawn(YTDLP_PATH, [...args, '-f', SES_FORMATI, '-o', '-', url], {
     stdio: ['ignore', 'pipe', 'pipe'],
   });
@@ -532,5 +535,6 @@ module.exports = {
   yenidenDenenebilirMi,
   dogrulamaHatasiMi,
   YENIDEN_DENEME_ADIMLARI,
+  HIZLI_ISTEMCI,
   MAX_PLAYLIST,
 };

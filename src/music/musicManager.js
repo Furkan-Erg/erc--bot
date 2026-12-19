@@ -377,6 +377,77 @@ function calinanlaraEkle(state, track) {
   if (state.calinanlar.length > CALINAN_HAFIZA) state.calinanlar.shift();
 }
 
+// Tek bir yt-dlp isteği açar. `acilis` ilk ses gelince akış ve türüyle çözülür, gelmezse sebebiyle reddedilir.
+// `onKopma` yalnız ses başladıktan sonraki kopmalar içindir.
+function akisAc(url, istemci, onKopma) {
+  let basladi = false;
+  let baslangicHatasi = null;
+  const { stream, kill, stderrSon, kapandi } = ytdlp.createStream(url, (err) => {
+    if (basladi) onKopma(err);
+    else baslangicHatasi = err;
+  }, istemci);
+
+  const acilis = (async () => {
+    try {
+      // Akışın türü ilk baytlardan anlaşılır: YouTube Opus (WebM) verirse paketler Discord'a olduğu gibi gider
+      // (ffmpeg'le çözüp yeniden kodlama yok); başka bir biçimse ffmpeg'e dönüştürtülür.
+      const sonuc = await akisiTani(stream);
+      if ((stream.bytesRead ?? 0) === 0) {
+        // Veri gelmeden kapandı (yt-dlp hata verdi). Sebebi için süreç çıkışını kısa süre bekle.
+        await Promise.race([kapandi, bekle(1500)]);
+        throw baslangicHatasi ?? new Error(stderrSon() || 'akış veri vermeden kapandı');
+      }
+      basladi = true;
+      return { ...sonuc, kill };
+    } catch (err) {
+      kill();
+      // Zaman aşımında süreç öldürüldüğü için onError çağrılmaz; sebep stderr'den alınır.
+      throw baslangicHatasi ?? (stderrSon() ? new Error(`${err.message}: ${stderrSon()}`) : err);
+    }
+  })();
+  return { acilis, kill };
+}
+
+// YouTube hızlı istekte doğrulama isterse bir süre hiç denenmez: her şarkıda boşuna istek atılmasın.
+const HIZLI_YOL_ARA_MS = 60 * 60_000;
+let hizliYolKapaliSon = 0;
+
+// Hızlı istek ara sıra (denemede 8'de 3) 403 alıyor ve yenisi genelde açılıyor: bir kez daha istenir, o da normal
+// istekten önce yetişebilir.
+function hizliAkisAc(url, onKopma) {
+  let kapatildi = false;
+  let istek = akisAc(url, ytdlp.HIZLI_ISTEMCI, onKopma);
+  const acilis = istek.acilis
+    .catch((err) => {
+      if (kapatildi || !/HTTP Error 403/.test(err.message)) throw err;
+      istek = akisAc(url, ytdlp.HIZLI_ISTEMCI, onKopma);
+      return istek.acilis;
+    })
+    .catch((err) => {
+      if (ytdlp.dogrulamaHatasiMi(err)) hizliYolKapaliSon = Date.now() + HIZLI_YOL_ARA_MS;
+      if (!kapatildi) logger.info(`Hızlı istek açılamadı: ${err.message}`);
+      throw err;
+    });
+  return {
+    acilis,
+    kill() {
+      kapatildi = true;
+      istek.kill();
+    },
+  };
+}
+
+// Normal ve hızlı istekten ilk ses veren kazanır, öteki kapatılır. İkisi de olmazsa normal isteğin hatası geçerlidir.
+async function ilkSesVeren(normal, hizli) {
+  const yarisan = [normal, hizli].map((istek) => istek.acilis.then((sonuc) => ({ istek, sonuc })));
+  const { istek, sonuc } = await Promise.any(yarisan).catch((err) => {
+    throw err.errors[0];
+  });
+  (istek === hizli ? normal : hizli).kill();
+  logger.info(`Açılışı ${istek === hizli ? 'hızlı' : 'normal'} istek kazandı`);
+  return sonuc;
+}
+
 // YouTube'dan şarkı akışını başlatır ve ilk verinin geldiğini doğrular. İlk veri gelmezse (yt-dlp takıldı ya da
 // veri vermeden kapandı) bir kez daha dener; böylece geçici bir sorun şarkıyı atlatmaz. YouTube bot doğrulaması
 // isterse şarkı en fazla 3 kez baştan istenir (bkz. ytdlp.YENIDEN_DENEME_ADIMLARI). Başlatma sırasında
@@ -401,32 +472,19 @@ async function akisBaslat(state, next, guildId) {
   const notSil = () => not?.then((mesaj) => mesaj?.delete()).catch(() => {});
 
   for (let deneme = 1; ; deneme++) {
-    let basladi = false;
-    let baslangicHatasi = null;
-    const { stream, kill, stderrSon, kapandi } = ytdlp.createStream(next.url, (err) => {
-      // Başlangıçtaki hatalar aşağıda (deneme döngüsünde) ele alınır; akış başladıktan sonraki kopmalar burada.
-      if (basladi) akisKoptu(state, next, err);
-      else baslangicHatasi = err;
-    }, istemci);
-    state.killStream = kill;
+    const koptu = (err) => akisKoptu(state, next, err);
+    const normal = akisAc(next.url, istemci, koptu);
+    const hizli = deneme === 1 && Date.now() > hizliYolKapaliSon ? hizliAkisAc(next.url, koptu) : null;
+    state.killStream = () => {
+      normal.kill();
+      hizli?.kill();
+    };
 
     try {
-      // Akışın türü ilk baytlardan anlaşılır: YouTube Opus (WebM) verirse paketler Discord'a olduğu gibi gider
-      // (ffmpeg'le çözüp yeniden kodlama yok); başka bir biçimse ffmpeg'e dönüştürtülür.
-      const sonuc = await akisiTani(stream);
-      if ((stream.bytesRead ?? 0) === 0) {
-        // Veri gelmeden kapandı (yt-dlp hata verdi). Sebebi için süreç çıkışını kısa süre bekle.
-        await Promise.race([kapandi, bekle(1500)]);
-        throw baslangicHatasi ?? new Error(stderrSon() || 'akış veri vermeden kapandı');
-      }
-      basladi = true;
+      const sonuc = await (hizli ? ilkSesVeren(normal, hizli) : normal.acilis);
       notSil();
-      return { ...sonuc, kill };
-    } catch (err) {
-      kill();
-      // Zaman aşımında süreç öldürüldüğü için onError çağrılmaz; sebep stderr'den alınır.
-      const hata = baslangicHatasi ?? (stderrSon() ? new Error(`${err.message}: ${stderrSon()}`) : err);
-
+      return sonuc;
+    } catch (hata) {
       // Başlatma sırasında şarkı atlandı ya da durduruldu: hata değil, vazgeçildi.
       if (vazgecildi()) {
         notSil();
@@ -530,6 +588,10 @@ async function playNext(guildId) {
     }
   }
 
+  // Ses, kanala bağlanırken istenir; bağlantı süresi ayrıca beklenmez.
+  const acilis = tekrarOnbellek || hazir ? null : akisBaslat(state, next, guildId);
+  acilis?.catch(() => {}); // sonucu aşağıda alınır; bağlantı kurulamazsa hatası sahipsiz kalmasın
+
   // Bağlantı hazır olmadan çalmaya başlarsak ses gitmiyor ve hiçbir hata da çıkmıyor.
   if (!(await baglantiyiBekle(state, guildId))) return;
 
@@ -574,7 +636,7 @@ async function playNext(guildId) {
       hazir.birak();
     }
 
-    const baslatilan = await akisBaslat(state, next, guildId);
+    const baslatilan = await (acilis ?? akisBaslat(state, next, guildId));
 
     // Başlatma sırasında şarkı atlandıysa ya da durduruldu: bu akış çalınmaz.
     if (!baslatilan) {
