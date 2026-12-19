@@ -19,7 +19,7 @@ async function sarkiSor(cevap, sorgu, user) {
   if (sonuclar.length === 0) return [];
   await cevap.edit(listeKutusu(sorgu, sonuclar, user.username, SECIM_SN));
   const secim = await secimBekle(cevap, user.id, SECIM_SN);
-  return Number.isInteger(secim) ? [sonuclar[secim]] : null;
+  return secim === null ? null : [sonuclar[secim]];
 }
 
 async function isle(message) {
@@ -38,7 +38,7 @@ async function isle(message) {
     const engel = sesEngeli(guild, member?.voice?.channel);
     if (engel) return await bitir(engel);
     const sarkilar = await sarkiSor(cevap, sorgu, user);
-    if (sarkilar === null) return await cevap.delete().catch(() => {}); // vazgeçti ya da süre doldu
+    if (sarkilar === null) return await cevap.delete().catch(() => {}); // seçmedi
     if (sarkilar.length === 0) return await bitir('Bu aramaya bir şey bulamadım.');
     return await bitir(sirayaEkle({ guild, voiceChannel: member.voice.channel, channel, user }, sarkilar).metin);
   } catch (err) {
