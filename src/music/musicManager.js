@@ -35,6 +35,8 @@ const OTOMATIK_EKLEYEN = '♾️ Otomatik oynatma';
 const ILK_VERI_BEKLEME_MS = Number(process.env.ILK_VERI_BEKLEME_MS) || 45_000;
 // İlk veri gelmezse (yt-dlp takıldı, anlık YouTube reddi) akış bu kadar kez denenir.
 const AKIS_DENEME = 2;
+// YouTube doğrulama isteyince yapılan yeniden denemelerin arası: hemen sorulursa cevap büyük ihtimalle aynı olur.
+const YENIDEN_DENEME_ARASI_MS = Number(process.env.YENIDEN_DENEME_ARASI_MS) || 3_000;
 const bekle = (ms) => new Promise((coz) => setTimeout(coz, ms));
 
 // Akışın ilk baytlarına bakıp türünü (WebM/Ogg Opus ya da başka) tespit eder; zaman aşımı korumalı.
@@ -307,12 +309,16 @@ function calinanlaraEkle(state, track) {
 
 // YouTube'dan şarkı akışını başlatır ve ilk verinin geldiğini doğrular. İlk veri gelmezse (yt-dlp takıldı ya da
 // veri vermeden kapandı) bir kez daha dener; böylece geçici bir sorun şarkıyı atlatmaz. YouTube bot doğrulaması
-// isterse şarkı en fazla 3 kez, her seferinde başka bir YouTube oynatıcısıyla yeniden istenir. Başlatma sırasında
+// isterse şarkı en fazla 3 kez baştan istenir (bkz. ytdlp.YENIDEN_DENEME_ADIMLARI). Başlatma sırasında
 // şarkı atlandı/durduruldu ise `null` döner. Yeniden deneme sonuç vermezse hata fırlatır (sebep mesajında).
 async function akisBaslat(state, next, guildId) {
   let dogrulamaHatasi = null;
   let istemci = null;
-  let yedekSayisi = 0;
+  const denemeSayisi = ytdlp.YENIDEN_DENEME_ADIMLARI.length;
+  const adimlar = ytdlp.YENIDEN_DENEME_ADIMLARI.flatMap((istemciler, i) =>
+    istemciler.map((ad, j) => ({ istemci: ad, no: i + 1, bekle: j === 0 }))
+  );
+  const vazgecildi = () => getState(guildId) !== state || state.current !== next || state.skipRequested;
   // Denemeler tek mesajda gösterilir, sonuç belli olunca silinir.
   let not = null;
   const notYaz = (yazi) => {
@@ -362,25 +368,32 @@ async function akisBaslat(state, next, guildId) {
       const hata = baslangicHatasi ?? (stderrSon() ? new Error(`${err.message}: ${stderrSon()}`) : err);
 
       // Başlatma sırasında şarkı atlandı ya da durduruldu: hata değil, vazgeçildi.
-      if (getState(guildId) !== state || state.current !== next || state.skipRequested) {
+      if (vazgecildi()) {
         notSil();
         return null;
       }
       if (ytdlp.dogrulamaHatasiMi(hata)) dogrulamaHatasi ??= hata;
       // Doğrulama bir kez istendiyse sonraki hata ne olursa olsun kalan oynatıcılar da denenir.
-      if (dogrulamaHatasi) istemci = ytdlp.YEDEK_ISTEMCILER[yedekSayisi++];
-      if (dogrulamaHatasi ? !istemci : deneme >= AKIS_DENEME || !ytdlp.yenidenDenenebilirMi(hata)) {
+      const adim = dogrulamaHatasi ? adimlar.shift() : null;
+      if (dogrulamaHatasi ? !adim : deneme >= AKIS_DENEME || !ytdlp.yenidenDenenebilirMi(hata)) {
         notSil();
-        if (dogrulamaHatasi) dogrulamaHatasi.yenidenDeneme = ytdlp.YEDEK_ISTEMCILER.length;
+        if (dogrulamaHatasi) dogrulamaHatasi.yenidenDeneme = denemeSayisi;
         throw dogrulamaHatasi ?? hata;
       }
 
-      logger.warn(`Şarkı başlatılamadı, yeniden deneniyor${istemci ? ` (oynatıcı: ${istemci})` : ''} [${next.title}]: ${hata.message}`);
-      notYaz(
-        istemci
-          ? `⏳ YouTube **${next.title}** için doğrulama istedi, yeniden deniyorum (${yedekSayisi}/${ytdlp.YEDEK_ISTEMCILER.length})…`
-          : `⏳ **${next.title}** hazırlanırken takıldı, bir kez daha deniyorum…`
-      );
+      logger.warn(`Şarkı başlatılamadı, yeniden deneniyor${adim ? ` (${adim.no}/${denemeSayisi}, oynatıcı: ${adim.istemci ?? 'normal'})` : ''} [${next.title}]: ${hata.message}`);
+      if (!adim) {
+        notYaz(`⏳ **${next.title}** hazırlanırken takıldı, bir kez daha deniyorum…`);
+        continue;
+      }
+      istemci = adim.istemci;
+      if (!adim.bekle) continue;
+      notYaz(`⏳ YouTube **${next.title}** için doğrulama istedi, yeniden deniyorum (${adim.no}/${denemeSayisi})…`);
+      await bekle(YENIDEN_DENEME_ARASI_MS);
+      if (vazgecildi()) {
+        notSil();
+        return null;
+      }
     }
   }
 }

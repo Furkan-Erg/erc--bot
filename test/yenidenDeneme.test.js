@@ -1,5 +1,6 @@
 // YouTube bot doğrulaması isteyince şarkının başka oynatıcılarla yeniden denenmesi. yt-dlp ve Discord taklittir.
 process.env.DISCORD_TOKEN ||= 'test';
+process.env.YENIDEN_DENEME_ARASI_MS = '20';
 const { test, afterEach } = require('node:test');
 const assert = require('node:assert/strict');
 const { Readable } = require('node:stream');
@@ -38,9 +39,12 @@ async function cal(t, sonuclar, atla = false) {
   return { denenen, mesajlar, yazilar: mesajlar.filter((m) => typeof m.icerik === 'string') };
 }
 
-test('doğrulama: ikinci oynatıcı ses verince durur, deneme mesajı tektir ve silinir', async (t) => {
-  const { denenen, yazilar } = await cal(t, [DOGRULAMA, 'HTTP Error 403: Forbidden', null]);
-  assert.deepEqual(denenen, [null, ...ytdlp.YEDEK_ISTEMCILER.slice(0, 2)]);
+test('doğrulama: yeniden deneme normal istekle başlar, ses gelince durur, deneme mesajı tektir ve silinir', async (t) => {
+  assert.deepEqual((await cal(t, [DOGRULAMA, null])).denenen, [null, null]);
+  musicManager.stop('g');
+
+  const { denenen, yazilar } = await cal(t, [DOGRULAMA, DOGRULAMA, 'HTTP Error 403: Forbidden', null]);
+  assert.deepEqual(denenen, [null, null, 'ios_downgraded', null]);
   const deneme = yazilar.filter((m) => m.icerik.startsWith('⏳'));
   assert.equal(deneme.length, 1);
   assert.match(deneme[0].icerik, /2\/3/);
@@ -48,8 +52,8 @@ test('doğrulama: ikinci oynatıcı ses verince durur, deneme mesajı tektir ve 
 });
 
 test('doğrulama: en fazla 3 kez yeniden denenir, sonunda asıl sebep yazılır', async (t) => {
-  const { denenen, yazilar } = await cal(t, [DOGRULAMA, DOGRULAMA, 'Requested format is not available', DOGRULAMA, null]);
-  assert.deepEqual(denenen, [null, ...ytdlp.YEDEK_ISTEMCILER]);
+  const { denenen, yazilar } = await cal(t, [DOGRULAMA, DOGRULAMA, 'Requested format is not available', ...Array(4).fill(DOGRULAMA), null]);
+  assert.deepEqual(denenen, [null, null, 'ios_downgraded', null, 'tv_simply', null, 'mweb']);
   assert.deepEqual(yazilar[0].gecmis.map((y) => y.match(/\d\/3/)[0]), ['1/3', '2/3', '3/3']); // kanalda canlı izlenir
   assert.match(yazilar.at(-1).icerik, /Sailor Song.*doğrulaması istedi.*3 kez yeniden denedim/);
 });
