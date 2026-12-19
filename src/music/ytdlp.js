@@ -43,12 +43,12 @@ const YENIDEN_DENEME_ADIMLARI = YEDEK_ISTEMCILER.map((yedek) => [null, yedek]);
 const dogrulamaHatasiMi = (err) => /Sign in to confirm you.?re not a bot/i.test(String(err?.message ?? err ?? ''));
 
 // Dönen `temizle` süreç bittiğinde (başarılı ya da hatalı) çağrılır.
-function baseArgs({ playlist = false, istemci = null } = {}) {
+function baseArgs({ playlist = false, istemci = null, cerez = true } = {}) {
   // YouTube imza çözümü için JS runtime gerekiyor; imajda zaten node var
   const args = [playlist ? '--yes-playlist' : '--no-playlist', '--no-warnings', '--quiet', '--js-runtimes', 'node'];
   if (istemci) args.push('--extractor-args', `youtube:player_client=${istemci}`);
   let temizle = () => {};
-  if (cerezVar()) {
+  if (cerez && cerezVar()) {
     const kopya = path.join(os.tmpdir(), `ercu-bot-cookies-${process.pid}-${++kopyaSayaci}.txt`);
     try {
       // copyFileSync değil: o, kaynağın sahibini de (sunucuda uid 1000) kopyaya taşıyor; /tmp'de başkasına ait dosyaya
@@ -116,11 +116,11 @@ function oncelikDusur(proc) {
 
 // `ekArgs` temel argümanlardan (çerez, JS runtime vb.) sonra eklenir. Çerez kopyası süreç gerçekten
 // başlayınca oluşturulur (sırada bekleyen iş geçici dosya tutmaz) ve süreç bitince silinir.
-function ytdlpCalistir(ekArgs, secenekler, { playlist = false, istemci = null, sirayla = onPlanSirasi } = {}) {
+function ytdlpCalistir(ekArgs, secenekler, { playlist = false, istemci = null, cerez = true, sirayla = onPlanSirasi } = {}) {
   return sirayla(
     () =>
       new Promise((coz, reddet) => {
-        const { args, temizle } = baseArgs({ playlist, istemci });
+        const { args, temizle } = baseArgs({ playlist, istemci, cerez });
         const proc = execFile(YTDLP_PATH, [...args, ...ekArgs], secenekler, (err, stdout, stderr) => {
           temizle();
           if (err) return reddet(new Error(stderr?.trim() || err.message));
@@ -147,7 +147,7 @@ async function getInfo(url) {
   return { url: videoUrl, title, duration: Number.isFinite(sure) ? sure : null };
 }
 
-async function getPlaylist(url, limit = MAX_PLAYLIST, sirayla = onPlanSirasi, zamanAsimiMs = 60_000) {
+async function getPlaylist(url, limit = MAX_PLAYLIST, sirayla = onPlanSirasi, zamanAsimiMs = 60_000, cerez = true) {
   const stdout = await ytdlpCalistir(
     [
       '--flat-playlist',
@@ -159,7 +159,7 @@ async function getPlaylist(url, limit = MAX_PLAYLIST, sirayla = onPlanSirasi, za
       url,
     ],
     { timeout: zamanAsimiMs, maxBuffer: 5 * 1024 * 1024 },
-    { playlist: true, sirayla },
+    { playlist: true, sirayla, cerez },
   );
 
   return stdout
@@ -182,9 +182,14 @@ async function getPlaylist(url, limit = MAX_PLAYLIST, sirayla = onPlanSirasi, za
 
 // YouTube'un bir şarkıdan sonra otomatik geçtiği şarkılar, o şarkının "Mix" listesinden (list=RD<id>)
 // geliyor. Listenin ilk elemanı şarkının kendisi.
-function getMix(videoId, limit = 25) {
+async function getMix(videoId, limit = 50) {
   // Arka plan işi ama otomatik oynatma bunu beklerken kullanıcının !play'i de bekliyor: takılırsa uzun beklenmesin.
-  return getPlaylist(`https://www.youtube.com/watch?v=${videoId}&list=RD${videoId}`, limit, arkaPlanSirasi, 20_000);
+  const cek = (cerez) =>
+    getPlaylist(`https://www.youtube.com/watch?v=${videoId}&list=RD${videoId}`, limit, arkaPlanSirasi, 20_000, cerez);
+  if (!cerezVar()) return cek(false);
+  // YouTube listeyi oturumdaki hesabın geçmişine göre değiştirebiliyor; önce hesapsız istenir.
+  const liste = await cek(false).catch(() => []);
+  return liste.length > 1 ? liste : cek(true);
 }
 
 // Kuyruktaki şarkıların linki farklı biçimlerde gelebiliyor (watch?v=, youtu.be/, shorts/).
@@ -473,11 +478,14 @@ async function createSeekStream(url, saniye, onError) {
   throw new Error(hatalar.join('; '));
 }
 
-function createStream(url, onError, istemci = null) {
+// `arkaPlan`: sıradaki şarkıyı önceden indiren süreç, çalan sesin işlemcisini çalmasın.
+function createStream(url, onError, istemci = null, arkaPlan = false) {
   const { args, temizle } = baseArgs({ istemci });
   const proc = spawn(YTDLP_PATH, [...args, '-f', SES_FORMATI, '-o', '-', url], {
     stdio: ['ignore', 'pipe', 'pipe'],
   });
+
+  if (arkaPlan) oncelikDusur(proc);
 
   let stderr = '';
   proc.stderr.on('data', (chunk) => {

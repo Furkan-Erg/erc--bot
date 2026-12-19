@@ -21,8 +21,31 @@ function elenmeli(parca) {
   return ELENECEK_BASLIK.test(parca.title ?? '');
 }
 
+const sade = (metin) => metin.toLowerCase().replace(/[^\p{L}\p{N}]/gu, '');
+
+// "Imagine Dragons - Thunder" / ImagineDragons: sanatçının kendi kanalı, başlıkta "Official" yazmasa da resmîdir.
+function sanatcininKanaliMi({ title, channel }) {
+  const [sanatci, ad] = (title ?? '').split(' - ');
+  const s = sade(sanatci);
+  const k = sade(channel ?? '');
+  return Boolean(ad) && s.length > 2 && k.length > 2 && (k.startsWith(s) || s.startsWith(k));
+}
+
 function resmiMi(parca) {
-  return RESMI_KANAL.test(parca.channel ?? '') || RESMI_BASLIK.test(parca.title ?? '');
+  return RESMI_KANAL.test(parca.channel ?? '') || RESMI_BASLIK.test(parca.title ?? '') || sanatcininKanaliMi(parca);
+}
+
+// Tarz kaymasın diye: kullanıcının açtığı şarkının Mix'i (`ana`) esas alınır, son çalanın Mix'inde de geçenler öne
+// gelir. Yalnız son çalana bakılınca sıra her adımda biraz uzaklaşıyordu (Believer'dan 10 şarkıda 50 Cent'e).
+// `ana` tükenirse son çalanın kalanlarıyla sürer.
+function ortaklariOneAl(ana, son) {
+  const yer = new Map(son.map((parca, i) => [parca.url, i]));
+  const ortak = ana
+    .map((parca, i) => ({ parca, puan: i + yer.get(parca.url) }))
+    .filter(({ puan }) => !Number.isNaN(puan))
+    .sort((a, b) => a.puan - b.puan)
+    .map(({ parca }) => parca);
+  return [...new Map([...ortak, ...ana, ...son].map((parca) => [parca.url, parca])).values()];
 }
 
 // Elenmeyen adaylar arasından seçer: ilk birkaç adayda resmî kaynak varsa o, yoksa listedeki ilki.
@@ -32,4 +55,4 @@ function enIyiniSec(adaylar) {
   return pencere.find(resmiMi) ?? uygunlar[0] ?? null;
 }
 
-module.exports = { elenmeli, resmiMi, enIyiniSec };
+module.exports = { elenmeli, resmiMi, ortaklariOneAl, enIyiniSec };
