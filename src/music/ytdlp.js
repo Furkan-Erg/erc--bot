@@ -23,8 +23,9 @@ const SES_FORMATI = 'bestaudio[acodec=opus]/bestaudio/best[height<=480]/best';
 // yere (`secrets/youtube-cookies.txt`, compose'da salt okunur bağlı) konur; yenisi bırakılınca sonraki istek onu kullanır.
 // yt-dlp çıkarken çerez dosyasını yeniden yazar ve aynı anda birden çok süreç çalışabilir (akış, şarkı bilgisi,
 // otomatik oynatma ön yüklemesi): her süreç kendi yazılabilir kopyasını alır, süreç bitince kopya silinir.
+// Kopya /tmp'nin içine doğrudan copyFile ile konmaz: Node kaynağın sahibini de taşır, Linux da ortak /tmp'de başkasının
+// dosyasına root'a bile yazdırmaz; yt-dlp işi bitirip çerezi yazarken "Permission denied" ile hata veriyordu.
 const COOKIES_SRC = process.env.YTDLP_COOKIES || path.join(__dirname, '..', '..', 'secrets', 'youtube-cookies.txt');
-let kopyaSayaci = 0;
 
 function cerezVar() {
   try {
@@ -49,13 +50,16 @@ function baseArgs({ playlist = false, istemci = null } = {}) {
   if (istemci) args.push('--extractor-args', `youtube:player_client=${istemci}`);
   let temizle = () => {};
   if (cerezVar()) {
-    const kopya = path.join(os.tmpdir(), `ercu-bot-cookies-${process.pid}-${++kopyaSayaci}.txt`);
     try {
-      fs.copyFileSync(COOKIES_SRC, kopya);
+      const klasor = fs.mkdtempSync(path.join(os.tmpdir(), 'ercu-bot-cookies-'));
+      temizle = () => fs.rm(klasor, { recursive: true, force: true }, () => {});
+      const kopya = path.join(klasor, 'cookies.txt');
+      fs.writeFileSync(kopya, fs.readFileSync(COOKIES_SRC), { mode: 0o600 });
       args.push('--cookies', kopya);
-      temizle = () => fs.rm(kopya, { force: true }, () => {});
-    } catch {
-      args.push('--cookies', COOKIES_SRC); // kopya yazılamadıysa kaynağın kendisi (yt-dlp geri yazamazsa yalnız uyarır)
+    } catch (err) {
+      // Salt okunur kaynağı vermek her isteği hatayla bitirirdi; çerezsiz denemek daha iyi.
+      temizle();
+      logger.error('Çerez dosyası kopyalanamadı, çerezsiz deneniyor:', err);
     }
   }
   return { args, temizle };
@@ -512,6 +516,7 @@ function yenidenDenenebilirMi(err) {
 }
 
 module.exports = {
+  baseArgs,
   getInfo,
   getPlaylist,
   getMix,
