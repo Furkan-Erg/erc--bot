@@ -23,25 +23,27 @@ function takeToken(str) {
 
 /**
  * Maps raw text after the command name onto the command's SlashCommandBuilder
- * option definitions, positionally. USER options are resolved from Discord's
- * parsed message mentions (not from the raw token text) so `@user` works
- * exactly like it does for slash commands.
+ * option definitions, positionally. USER options are resolved from the mention
+ * written at that position, not from the order of `message.mentions`: when the
+ * message is a reply, that list also contains the author being replied to.
  */
 function parseOptions(rawArgs, optionsMeta, message) {
   const values = {};
   let remaining = rawArgs;
-  const mentionedUsers = [...message.mentions.users.values()];
-  let mentionIndex = 0;
 
   optionsMeta.forEach((opt, idx) => {
     const isLast = idx === optionsMeta.length - 1;
     remaining = remaining.trim();
 
     if (opt.type === OPTION_TYPE.USER) {
-      const { rest } = takeToken(remaining);
-      remaining = rest;
-      const user = mentionedUsers[mentionIndex++];
-      if (user) values[opt.name] = user;
+      const etiket = remaining.match(/^<@!?(\d+)>/);
+      if (etiket) {
+        values[opt.name] = message.mentions.users.get(etiket[1]);
+        remaining = remaining.slice(etiket[0].length);
+      } else if (idx === 0 && !remaining) {
+        // Hiç argüman yoksa hedef, yanıtlanan mesajın sahibidir (örn. birine yanıt olarak "!sok").
+        values[opt.name] = message.mentions.repliedUser;
+      }
       return;
     }
 
@@ -58,6 +60,8 @@ function parseOptions(rawArgs, optionsMeta, message) {
 
     if (opt.type === OPTION_TYPE.INTEGER) {
       const n = parseInt(value, 10);
+      // setMinValue'yu yalnız slash komutlarında Discord denetler; metin komutlarında sınır burada uygulanır.
+      if (n < opt.min_value) throw new Error(`Eksik veya geçersiz parametre: **${opt.name}** (en az ${opt.min_value} olmalı)`);
       if (!Number.isNaN(n)) values[opt.name] = n;
     } else {
       values[opt.name] = value;

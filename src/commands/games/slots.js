@@ -21,6 +21,7 @@ function spinReel() {
   return SYMBOLS[0].emoji;
 }
 
+// Ortalama geri ödeme %96,5 (çift gelince bahis iade). Oranları değiştirirsen test/ekonomi.test.js 1'in altını denetler.
 function getMultiplier(reels) {
   const [a, b, c] = reels;
   if (a === b && b === c) {
@@ -29,11 +30,13 @@ function getMultiplier(reels) {
     if (a === '🔔') return 6;
     return 4;
   }
-  if (a === b || b === c || a === c) return 1.5;
+  if (a === b || b === c || a === c) return 1;
   return 0;
 }
 
 module.exports = {
+  SYMBOLS,
+  getMultiplier,
   data: new SlashCommandBuilder()
     .setName('slots')
     .setDescription('Çarkı çevir, TL\'ni bahse yatır.')

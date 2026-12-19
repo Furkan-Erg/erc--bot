@@ -83,6 +83,37 @@ function transfer(guildId, fromId, toId, amount) {
   transferTx(guildId, fromId, toId, amount);
 }
 
+const insertOpenBet = db.prepare(`
+  INSERT INTO open_bets (guild_id, user_id, amount) VALUES (@guildId, @userId, @amount)
+`);
+
+const deleteOpenBet = db.prepare(`
+  DELETE FROM open_bets WHERE id = ? RETURNING guild_id, user_id
+`);
+
+const selectOpenBets = db.prepare(`
+  SELECT id, amount FROM open_bets
+`);
+
+// Bahsi bakiyeden düşer ve el bitene kadar kaydını tutar; dönen id closeBet'e verilir.
+const openBet = db.transaction((guildId, userId, amount) => {
+  addBalance(guildId, userId, -amount);
+  return insertOpenBet.run({ guildId, userId, amount }).lastInsertRowid;
+});
+
+// `payout`: oyuncuya dönen tutar. Kaydı silinmiş (ödenmiş ya da iade edilmiş) bahis ikinci kez ödenmez.
+const closeBet = db.transaction((id, payout) => {
+  const [bet] = deleteOpenBet.all(id);
+  if (bet && payout > 0) addBalance(bet.guild_id, bet.user_id, payout);
+});
+
+// Bot açılırken süren el olamaz: kalan kayıtlar yeniden başlatma yüzünden yarım kalmıştır.
+function refundOpenBets() {
+  const bets = selectOpenBets.all();
+  for (const { id, amount } of bets) closeBet(id, amount);
+  return bets.length;
+}
+
 module.exports = {
   ensureUser,
   getBalance,
@@ -93,4 +124,7 @@ module.exports = {
   setLastWork,
   getTopBalances,
   transfer,
+  openBet,
+  closeBet,
+  refundOpenBets,
 };
