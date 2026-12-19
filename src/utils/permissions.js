@@ -9,4 +9,12 @@ function isModerator(interaction) {
   return false;
 }
 
-module.exports = { isModerator };
+// Müziği (panel butonları ve komutlar) sadece botla aynı sesli kanaldakiler yönetebilsin.
+function ayniKanaldaMi(interaction) {
+  const botKanali = interaction.guild?.members?.me?.voice?.channel;
+  const uyeKanali = interaction.member?.voice?.channel;
+  if (!botKanali) return true;
+  return Boolean(uyeKanali) && uyeKanali.id === botKanali.id;
+}
+
+module.exports = { isModerator, ayniKanaldaMi };

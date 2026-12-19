@@ -1,4 +1,5 @@
 const { createCanvas, loadImage } = require('canvas');
+const { gorselIndir } = require('./gorselIndir');
 const { pngBuffer } = require('./pngBuffer');
 
 function drawImpactText(ctx, text, x, y, maxWidth) {
@@ -13,12 +14,8 @@ function drawImpactText(ctx, text, x, y, maxWidth) {
   ctx.fillText(upper, x, y, maxWidth - 20);
 }
 
-// Devasa görseller canvas'ı ve belleği şişirip botu (dolayısıyla müziği) kilitlemesin.
-const EN_FAZLA_PIKSEL = 4096 * 4096;
-
 async function renderCaption(imageUrl, topText, bottomText) {
-  const image = await loadImage(imageUrl);
-  if (image.width * image.height > EN_FAZLA_PIKSEL) throw new Error('Görsel çok büyük');
+  const image = await loadImage(await gorselIndir(imageUrl));
   const canvas = createCanvas(image.width, image.height);
   const ctx = canvas.getContext('2d');
   ctx.drawImage(image, 0, 0);

@@ -14,6 +14,8 @@ const client = new Client({
     GatewayIntentBits.GuildVoiceStates,
   ],
   partials: [Partials.Channel],
+  // Kullanıcı metni (örn. !remind) botun yetkisiyle @everyone/@here ya da rol etiketleyemesin.
+  allowedMentions: { parse: ['users'], repliedUser: true },
 });
 
 loadCommands(client);

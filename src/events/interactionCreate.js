@@ -1,14 +1,7 @@
 const logger = require('../utils/logger');
 const musicManager = require('../music/musicManager');
 const panel = require('../music/panel');
-
-// Panelin butonlarına sadece botla aynı sesli kanaldakiler basabilsin.
-function ayniKanaldaMi(interaction) {
-  const botKanali = interaction.guild?.members?.me?.voice?.channel;
-  const uyeKanali = interaction.member?.voice?.channel;
-  if (!botKanali) return true;
-  return Boolean(uyeKanali) && uyeKanali.id === botKanali.id;
-}
+const { ayniKanaldaMi } = require('../utils/permissions');
 
 async function uyar(interaction, mesaj) {
   await interaction.reply({ content: mesaj, ephemeral: true }).catch(() => {});

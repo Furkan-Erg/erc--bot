@@ -86,11 +86,20 @@ module.exports = {
       return;
     }
 
-    const message = await interaction.reply({
-      embeds: [buildEmbed({ player, dealer, revealDealer: false, status: 'Çek mi, dur mu?' })],
-      components: [buildRow()],
-      fetchReply: true,
-    });
+    // Bahis el başlarken düşülür: yoksa aynı parayla birden çok el açılabiliyor ya da el sürerken para gönderilebiliyor.
+    // Bot el sürerken yeniden başlarsa açılışta iade edilir (events/ready.js).
+    const betId = economyRepo.openBet(guildId, user.id, bet);
+    let message;
+    try {
+      message = await interaction.reply({
+        embeds: [buildEmbed({ player, dealer, revealDealer: false, status: 'Çek mi, dur mu?' })],
+        components: [buildRow()],
+        fetchReply: true,
+      });
+    } catch (err) {
+      economyRepo.closeBet(betId, bet);
+      throw err;
+    }
 
     const collector = message.createMessageComponentCollector({
       componentType: ComponentType.Button,
@@ -100,23 +109,26 @@ module.exports = {
 
     let finished = false;
 
-    async function finish(buttonInteraction, status, netChange) {
+    // `odeme`: kasadan geri dönen tutar (bahis zaten düşüldü): kazançta 2x, beraberlikte 1x, kayıpta 0.
+    async function finish(buttonInteraction, status, odeme) {
+      // Discord'a gitmeden önce kapatılır ki hızlı ikinci tıklama aynı eli tekrar ödetmesin.
       finished = true;
-      economyRepo.addBalance(guildId, user.id, netChange);
+      collector.stop();
+      economyRepo.closeBet(betId, odeme);
       await buttonInteraction.update({
         embeds: [buildEmbed({ player, dealer, revealDealer: true, status })],
         components: [buildRow(true)],
       });
-      collector.stop();
     }
 
     collector.on('collect', async (buttonInteraction) => {
+      if (finished) return;
       if (buttonInteraction.customId === 'hit') {
         player.push(deck.pop());
         const total = handValue(player);
 
         if (total > 21) {
-          await finish(buttonInteraction, `💥 Battın! **${bet}** TL gitti.`, -bet);
+          await finish(buttonInteraction, `💥 Battın! **${bet}** TL gitti.`, 0);
           return;
         }
 
@@ -136,17 +148,18 @@ module.exports = {
       const dealerTotal = handValue(dealer);
 
       if (dealerTotal > 21 || playerTotal > dealerTotal) {
-        await finish(buttonInteraction, `🎉 Kazandın! **${bet}** TL cebine girdi.`, bet);
+        await finish(buttonInteraction, `🎉 Kazandın! **${bet}** TL cebine girdi.`, bet * 2);
       } else if (playerTotal === dealerTotal) {
-        await finish(buttonInteraction, '🤝 Berabere — bahis iade edildi.', 0);
+        await finish(buttonInteraction, '🤝 Berabere — bahis iade edildi.', bet);
       } else {
-        await finish(buttonInteraction, `😢 Kasa kazandı. **${bet}** TL gitti.`, -bet);
+        await finish(buttonInteraction, `😢 Kasa kazandı. **${bet}** TL gitti.`, 0);
       }
     });
 
     collector.on('end', async () => {
       if (finished) return;
-      economyRepo.addBalance(guildId, user.id, -bet);
+      finished = true;
+      economyRepo.closeBet(betId, 0);
       await interaction
         .editReply({
           embeds: [buildEmbed({ player, dealer, revealDealer: true, status: `⌛ Süre doldu. **${bet}** TL gitti.` })],

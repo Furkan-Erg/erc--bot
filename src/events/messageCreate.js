@@ -169,11 +169,10 @@ module.exports = {
 
     // Komut tanımı değişmediği için seçenek şeması her mesajda yeniden serileştirilmek yerine bir kez hesaplanır.
     const optionsMeta = (command.optionsMeta ??= command.data.toJSON().options || []);
-    const values = parseOptions(rawArgs, optionsMeta, message);
-    const ctx = createMessageContext(message, values);
 
     try {
-      await command.execute(ctx);
+      const values = parseOptions(rawArgs, optionsMeta, message);
+      await command.execute(createMessageContext(message, values));
     } catch (err) {
       logger.error(`Error executing command ${commandName}`, err);
       const description = err?.message?.startsWith('Eksik') || err?.message?.startsWith('Bir kullanıcı')

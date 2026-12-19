@@ -75,7 +75,7 @@ module.exports = {
         await interaction.reply({
           embeds: [
             errorEmbed(
-              `Bot şu an **${mevcut.voiceChannel.name}** kanalında çalıyor. Oraya gir ya da önce \`${config.prefix}stop\` ile durdurup tekrar iste.`
+              `Bot şu an **${mevcut.voiceChannel.name}** kanalında çalıyor. Oraya gir ya da oradakiler \`${config.prefix}stop\` ile durdurunca tekrar iste.`
             ),
           ],
         });
