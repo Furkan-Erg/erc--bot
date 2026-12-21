@@ -6,7 +6,7 @@ const { duzMetin } = require('../music/kutu');
 const { videoIdOf } = require('../music/ytdlp');
 const site = require('../web/start');
 const help = require('../commands/utility/help');
-const { ActionRowBuilder, ButtonBuilder, ButtonStyle } = require('discord.js');
+const { ActionRowBuilder, ButtonBuilder, ButtonStyle, MessageFlags } = require('discord.js');
 const { ayniKanaldaMi } = require('../utils/permissions');
 
 async function uyar(interaction, mesaj) {
@@ -45,15 +45,18 @@ async function konumaGit(interaction, state, videoId) {
   return interaction.followUp({ content: 'O konuma gidilemedi.', ephemeral: true }).catch(() => {});
 }
 
-// "Sırayı düzenle" penceresinde seçilen şarkıyı seçilen yere taşır ya da sıradan çıkarır.
-async function siraDuzenle(interaction, state) {
-  const [sira, videoId] = interaction.fields.getStringSelectValues('sarki')[0].split(/:(.*)/s);
-  const yer = interaction.fields.getStringSelectValues('yer')[0];
+// Kartlardan ya da taşıma penceresinden gelen işlemi yapar, kartları sonucu yazarak yeniler.
+// `anahtar` "sıra:video", `hedef` 0'dan başlayan yer ya da çıkarmak için null.
+async function siraDuzenle(interaction, state, anahtar, hedef) {
+  const [sira, videoId] = anahtar.split(/:(.*)/s);
   const sarki = state.queue[musicManager.siradaBul(state, Number(sira), videoId)];
-  const yeni = musicManager.siraDuzenle(interaction.guildId, Number(sira), videoId, yer === 'cikar' ? null : Number(yer));
-  if (yeni === null) return uyar(interaction, 'O şarkı artık sırada değil.');
-  const ad = `**${duzMetin(sarki.title)}**`;
-  return uyar(interaction, yeni < 0 ? `🗑️ ${ad} sıradan çıkarıldı.` : `↕️ ${ad} ${yeni + 1}. sıraya alındı.`);
+  const yeni = musicManager.siraDuzenle(interaction.guildId, Number(sira), videoId, hedef);
+  let not = 'O şarkı artık sırada değil.';
+  if (yeni !== null) {
+    const ad = `**${duzMetin(sarki.title, 100)}**`;
+    not = yeni < 0 ? `🗑️ ${ad} sıradan çıkarıldı.` : `↕️ ${ad} ${yeni + 1}. sıraya alındı.`;
+  }
+  await interaction.update(panel.siraKartlari(state.queue, not)).catch(() => {});
 }
 
 const panelden = (i) => (i.isButton?.() || i.isStringSelectMenu?.() || i.isModalSubmit?.()) && i.customId.startsWith(panel.PREFIX);
@@ -90,6 +93,10 @@ module.exports = {
         await konumaGit(interaction, state, aksiyon.slice('konum:'.length));
         return;
       }
+      if (aksiyon.startsWith('sil:')) {
+        await siraDuzenle(interaction, state, aksiyon.slice('sil:'.length), null);
+        return;
+      }
       switch (aksiyon) {
         case 'playpause': {
           // Paneli musicManager kendisi güncelliyor; burada sadece tıklamayı onaylıyoruz.
@@ -110,13 +117,21 @@ module.exports = {
           await interaction.deferUpdate().catch(() => {});
           return;
         }
-        case 'duzenle':
-          if (state.queue.length === 0) await uyar(interaction, 'Sıra boş, düzenlenecek şarkı yok.');
+        case 'duzenle': {
+          const kartlar = panel.siraKartlari(state.queue);
+          await interaction.reply({ ...kartlar, flags: kartlar.flags | MessageFlags.Ephemeral }).catch(() => {});
+          return;
+        }
+        case 'degistir':
+          if (state.queue.length === 0) await interaction.update(panel.siraKartlari(state.queue)).catch(() => {});
           else await interaction.showModal(panel.duzenlePenceresi(state.queue));
           return;
-        case 'sirala':
-          await siraDuzenle(interaction, state);
+        case 'sirala': {
+          const yer = interaction.fields.getStringSelectValues('yer')[0];
+          const anahtar = interaction.fields.getStringSelectValues('sarki')[0];
+          await siraDuzenle(interaction, state, anahtar, yer === 'cikar' ? null : Number(yer));
           return;
+        }
         case 'skip': {
           const atlanan = state.current.title;
           // Atlanınca yeni şarkı yeni panel gönderiyor, bu yüzden mesajı güncellemeye çalışmıyoruz.
