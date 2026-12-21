@@ -92,11 +92,14 @@ test('sırayı düzenle: oklar ve ✖ yalnız taslağı değiştirir, sıra "Kay
   const panel = require('../src/music/panel');
   const interactionCreate = require('../src/events/interactionCreate');
   let mesaj;
+  const sohbet = [];
   const islem = (customId, ek = {}) => interactionCreate.execute({
-    customId, guildId: 'g', guild, user: { id: '7' }, member: { voice: { channel: kanal } },
-    isButton: () => true, isStringSelectMenu: () => false, isModalSubmit: () => false,
+    customId, guildId: 'g', guild, user: { id: '7', username: 'pyo' }, member: { voice: { channel: kanal } },
+    isButton: () => true, isStringSelectMenu: () => false, isModalSubmit: () => false, channel: { send: async (p) => sohbet.push(p) },
     reply: async (p) => (mesaj = p), update: async (p) => (mesaj = p), deferUpdate: async () => {}, ...ek,
   });
+  const panelYazisi = () => panel.build(state).components[0].toJSON().components.find((p) => p.type === 10).content;
+  const yazi = (m) => m.components[0].toJSON().components[0].content;
   const parcalar = () => mesaj.components[0].toJSON().components;
   const satirlar = () => parcalar().filter((p) => p.type === 1).slice(0, -1).map((s) => s.components);
   const taslak = () => satirlar().map(([, , ad]) => ad.label.split(' ')[1]).join('');
@@ -106,6 +109,14 @@ test('sırayı düzenle: oklar ve ✖ yalnız taslağı değiştirir, sıra "Kay
   assert.deepEqual(panel.build(state).components[0].toJSON().components.at(-1).components.map((b) => b.custom_id), ['music:duzenle']);
   await islem('music:duzenle');
   assert.ok(mesaj.flags & MessageFlags.Ephemeral);
+  assert.match(panelYazisi(), /✏️ pyo sırayı düzenliyor\.\.\./);
+
+  // Başka biri de açınca ikisi de panelde yazar, ikinci kişinin listesi ilkini söyler.
+  const ilkMesaj = mesaj;
+  await islem('music:duzenle', { user: { id: '8', username: 'ali' } });
+  assert.match(yazi(mesaj), /pyo de şu an düzenliyor/);
+  assert.match(panelYazisi(), /✏️ pyo, ali sırayı düzenliyor/);
+  mesaj = ilkMesaj;
   assert.deepEqual(satirlar()[1].map((b) => b.emoji?.name ?? b.label), ['🔼', '🔽', '2. c (1:15)', '✖️']);
   assert.ok(satirlar()[0][0].disabled && satirlar()[4][1].disabled && alt('Kaydet').disabled);
 
@@ -138,6 +149,8 @@ test('sırayı düzenle: oklar ve ✖ yalnız taslağı değiştirir, sıra "Kay
   await islem(alt('Kaydet').custom_id);
   assert.equal(sira(), 'dbcg');
   assert.match(parcalar()[0].content, /Sıra kaydedildi/);
+  assert.equal(yazi(sohbet[0]), '↕️ **pyo** sırayı düzenledi. Yeni sıra:\n1. d (1:15)\n2. b (1:15)\n3. c (1:15)\n4. g (1:15)');
+  assert.match(panelYazisi(), /✏️ ali sırayı düzenliyor/);
 
   // Yeni liste, değişiklik, İptal: sıra aynı kalır; kapanan listenin düğmeleri artık bir şey yapmaz.
   await islem('music:duzenle');
@@ -145,6 +158,7 @@ test('sırayı düzenle: oklar ve ✖ yalnız taslağı değiştirir, sıra "Kay
   await islem(dAsagi);
   await islem(alt('İptal').custom_id);
   assert.equal(sira(), 'dbcg');
+  assert.equal(sohbet.length, 1); // iptal sohbete yazmaz
   await islem(dAsagi);
   assert.equal(sira(), 'dbcg');
   assert.match(parcalar()[0].content, /eskidi/);
@@ -153,7 +167,8 @@ test('sırayı düzenle: oklar ve ✖ yalnız taslağı değiştirir, sıra "Kay
 test('sırayı düzenle: uzun sıra sayfalara bölünür, taşınan şarkıyı sayfa izler', () => {
   const siraTaslagi = require('../src/music/siraTaslagi');
   const sarkilar = Array.from({ length: 14 }, (_, i) => ({ title: `s${i + 1}` }));
-  const taslak = siraTaslagi.ac('g', '9', sarkilar);
+  const state = { queue: sarkilar };
+  const taslak = siraTaslagi.ac(state, { id: '9', ad: 'pyo' });
   assert.equal(siraTaslagi.sayfaSayisi(taslak), 3);
   siraTaslagi.tasi(taslak, 6, 5); // 7. şarkı yukarı: 1. sayfaya geçer, sayfa onu gösterir
   assert.equal(taslak.sayfa, 0);
@@ -162,6 +177,12 @@ test('sırayı düzenle: uzun sıra sayfalara bölünür, taşınan şarkıyı s
   assert.equal(taslak.sayfa, 2);
   for (let i = 0; i < 2; i++) siraTaslagi.sil(taslak, 13 - i);
   assert.equal(taslak.sayfa, 1); // son sayfa boşalınca bir önceki
+
+  // 10 dakika dokunulmayan liste "düzenliyor"dan düşer ve düğmeleri eskir.
+  const sonra = Date.now() + siraTaslagi.ZAMAN_ASIMI_MS + 1;
+  assert.deepEqual(siraTaslagi.duzenleyenler(state), ['pyo']);
+  assert.equal(siraTaslagi.bul(state, '9', taslak.id, sonra), null);
+  assert.deepEqual(siraTaslagi.duzenleyenler(state, null, sonra), []);
 });
 
 test('bot başka kanala taşınınca kayıtlı kanal güncellenir', async () => {

@@ -3,7 +3,7 @@ const {
   StringSelectMenuBuilder, TextInputBuilder, TextInputStyle,
 } = require('discord.js');
 const { AudioPlayerStatus } = require('@discordjs/voice');
-const { duzMetin, govde, metin } = require('./kutu');
+const { duzMetin, govde, metin, notKutusu } = require('./kutu');
 const { ikon } = require('./ikonlar');
 const { videoIdOf } = require('./ytdlp');
 const siraTaslagi = require('./siraTaslagi');
@@ -67,7 +67,21 @@ function bilgiMetni(state) {
   const sira = queue.length > 0 ? `Sırada ${queue.length} şarkı var.` : 'Sıra boş.';
   const satirlar = [`### ${baslik}`, `-# ${duraklatilmis(state) ? 'Duraklatıldı. ' : ''}Ekleyen: ${duzMetin(current.requestedBy ?? 'bilinmiyor')}. ${sira}`];
   if (current.sarmaNotu) satirlar.push(`-# ${current.sarmaNotu}`);
+  const duzenleyen = siraTaslagi.duzenleyenler(state);
+  if (duzenleyen.length > 0) satirlar.push(`-# ✏️ ${duzenleyen.map((a) => duzMetin(a)).join(', ')} sırayı düzenliyor...`);
   return satirlar.join('\n');
+}
+
+const EN_COK_SIRA_SATIRI = 15;
+
+// Kaydedilen sıranın herkesin gördüğü özeti.
+function yeniSiraMesaji(kim, queue) {
+  const satirlar = queue
+    .slice(0, EN_COK_SIRA_SATIRI)
+    .map((t, i) => `${i + 1}. ${duzMetin(t.title, 100)}${t.duration ? ` (${sureMetni(t.duration)})` : ''}`);
+  if (queue.length > EN_COK_SIRA_SATIRI) satirlar.push(`-# ve ${queue.length - EN_COK_SIRA_SATIRI} şarkı daha`);
+  const liste = queue.length > 0 ? `Yeni sıra:\n${satirlar.join('\n')}` : 'Sıra artık boş.';
+  return notKutusu(`↕️ **${duzMetin(kim)}** sırayı düzenledi. ${liste}`);
 }
 
 function buton(id, etiket, { emoji, acik = false } = {}) {
@@ -100,11 +114,13 @@ function siraMenusu(queue, id, yaziIpucu) {
 
 // "Sırayı düzenle"nin açtığı, yalnız basana görünen taslak liste: her şarkı solda oklar, ortada adı, sağda ✖ ile bir
 // satırdır. Düğme kimlikleri "t:taslak:işlem:yer:video"; video tutmazsa (çift tıklama) işlem yapılmaz.
-function siraKartlari(taslak, not) {
+// `digerleri`: aynı anda düzenleyen öteki kişilerin adları; son kaydeden kazandığı için kişi bilsin.
+function siraKartlari(taslak, not, digerleri = []) {
   const { id, sira, sayfa } = taslak;
   const sayfalar = siraTaslagi.sayfaSayisi(taslak);
   const bilgi = `Değişiklikler **Kaydet**'e basınca uygulanır.${sayfalar > 1 ? ` Sayfa ${sayfa + 1}/${sayfalar}.` : ''}`;
-  const ust = ['### Sırayı düzenle', not && `-# ${not}`, sira.length === 0 && 'Sıra boş.', `-# ${bilgi}`];
+  const ayni = digerleri.length > 0 && `-# ✏️ ${digerleri.map((a) => duzMetin(a)).join(', ')} de şu an düzenliyor; son kaydeden geçerli olur.`;
+  const ust = ['### Sırayı düzenle', not && `-# ${not}`, ayni, sira.length === 0 && 'Sıra boş.', `-# ${bilgi}`];
   const kutu = new ContainerBuilder().addTextDisplayComponents(metin(ust.filter(Boolean).join('\n')));
   const bas = sayfa * siraTaslagi.SAYFA_BOYU;
   sira.slice(bas, bas + siraTaslagi.SAYFA_BOYU).forEach((t, j) => {
@@ -208,4 +224,4 @@ function konumPenceresi(state) {
     );
 }
 
-module.exports = { PREFIX, LOOP_ETIKETLERI, build, siteSatiri, konumPenceresi, siraKartlari, duzenlePenceresi, konumCoz, duraklatilmis, elapsedSaniye, sureMetni };
+module.exports = { PREFIX, LOOP_ETIKETLERI, build, siteSatiri, konumPenceresi, siraKartlari, yeniSiraMesaji, duzenlePenceresi, konumCoz, duraklatilmis, elapsedSaniye, sureMetni };
