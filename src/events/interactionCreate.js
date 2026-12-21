@@ -48,10 +48,10 @@ async function konumaGit(interaction, state, videoId) {
 
 // "Sırayı düzenle" taslağındaki düğmeler ve "Kaçıncı sıraya?" penceresi. `parca` "taslak:işlem[:yer:video]".
 // Sıra yalnız "Kaydet"te değişir; öteki işlemler taslağı değiştirip listeyi yeniler.
-async function taslakIslemi(interaction, parca) {
+async function taslakIslemi(interaction, state, parca) {
   const [id, islem, sayi, videoId] = parca.split(':');
   const { guildId, user } = interaction;
-  const taslak = siraTaslagi.bul(guildId, user.id, id);
+  const taslak = siraTaslagi.bul(state, user.id, id);
   const yenile = (icerik) => interaction.update(icerik).catch(() => {});
   if (!taslak) return yenile(notKutusu('Bu liste eskidi. Panelden **Sırayı düzenle** ile yeniden aç.'));
 
@@ -86,16 +86,18 @@ async function taslakIslemi(interaction, parca) {
       break;
     }
     case 'kaydet':
-      siraTaslagi.kapat(guildId, user.id);
+      siraTaslagi.kapat(state, user.id);
       musicManager.sirayiDegistir(guildId, (queue) => siraTaslagi.uygula(taslak, queue));
-      return yenile(notKutusu('✅ Sıra kaydedildi.'));
+      await yenile(notKutusu('✅ Sıra kaydedildi.'));
+      return interaction.channel?.send(panel.yeniSiraMesaji(taslak.ad, state.queue)).catch(() => {});
     case 'iptal':
-      siraTaslagi.kapat(guildId, user.id);
+      siraTaslagi.kapat(state, user.id);
+      musicManager.refreshPanel(guildId); // "düzenliyor" yazısı kalksın
       return yenile(notKutusu('Değişiklikler iptal edildi, sıra aynı kaldı.'));
     default:
       break;
   }
-  return yenile(panel.siraKartlari(taslak, not));
+  return yenile(panel.siraKartlari(taslak, not, siraTaslagi.duzenleyenler(state, user.id)));
 }
 
 const panelden = (i) => (i.isButton?.() || i.isStringSelectMenu?.() || i.isModalSubmit?.()) && i.customId.startsWith(panel.PREFIX);
@@ -133,7 +135,7 @@ module.exports = {
         return;
       }
       if (aksiyon.startsWith('t:')) {
-        await taslakIslemi(interaction, aksiyon.slice('t:'.length));
+        await taslakIslemi(interaction, state, aksiyon.slice('t:'.length));
         return;
       }
       switch (aksiyon) {
@@ -157,8 +159,11 @@ module.exports = {
           return;
         }
         case 'duzenle': {
-          const kartlar = panel.siraKartlari(siraTaslagi.ac(guildId, interaction.user.id, state.queue));
+          const ad = interaction.member?.displayName ?? interaction.user.username ?? 'Biri';
+          const taslak = siraTaslagi.ac(state, { id: interaction.user.id, ad });
+          const kartlar = panel.siraKartlari(taslak, null, siraTaslagi.duzenleyenler(state, interaction.user.id));
           await interaction.reply({ ...kartlar, flags: kartlar.flags | MessageFlags.Ephemeral }).catch(() => {});
+          musicManager.refreshPanel(guildId); // panelde "düzenliyor" yazısı çıksın
           return;
         }
         case 'skip': {
