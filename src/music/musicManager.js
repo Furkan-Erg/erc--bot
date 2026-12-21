@@ -828,16 +828,13 @@ function siradanGec(guildId, sira, videoId) {
   return true;
 }
 
-const SIRA_HEDEFLERI = { bas: () => 0, yukari: (yer) => yer - 1, asagi: (yer) => yer + 1, son: () => Infinity, cikar: () => null };
-
-// Sıradaki bir şarkıyı taşır ya da çıkarır. `islem` SIRA_HEDEFLERI'nden biri ya da 0'dan başlayan yeni yerdir.
+// Sıradaki bir şarkıyı 0'dan başlayan `hedef` yerine taşır; `hedef` null ise sıradan çıkarır.
 // Şarkının yeni yerini, çıkarıldıysa -1'i, şarkı artık sırada değilse null döner.
-function siraDuzenle(guildId, sira, videoId, islem) {
+function siraDuzenle(guildId, sira, videoId, hedef) {
   const state = getState(guildId);
   if (!state?.current) return null;
   const yer = siradaBul(state, sira, videoId);
   if (yer < 0) return null;
-  const hedef = typeof islem === 'number' ? islem : SIRA_HEDEFLERI[islem](yer);
   const [sarki] = state.queue.splice(yer, 1);
   let yeni = -1;
   if (hedef !== null) {

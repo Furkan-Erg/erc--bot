@@ -49,10 +49,17 @@ test('panel: site kapalıyken eksiksiz çalışır, düğme yalnız site açıkk
 
 test('panel: sıra listesi Discord sınırını aşmaz', () => {
   const uzun = Array.from({ length: 40 }, () => sarki('b', { title: 'x'.repeat(300) }));
-  const [liste] = satirlar(durum(1, {}, uzun)).at(-1);
+  const [liste] = satirlar(durum(1, {}, uzun)).at(-2);
   assert.equal(liste.options.length, 25);
   assert.ok(liste.options.every((o) => o.label.length <= 100 && o.description.length <= 100));
   assert.equal(new Set(liste.options.map((o) => o.value)).size, 25);
+
+  // "Sırayı düzenle" penceresi de: 25 şarkı, 25 seçenek, en son sıra ve çıkarma her zaman seçilebilir.
+  const [yazi, sarkilar, yerler] = panel.duzenlePenceresi(uzun).toJSON().components;
+  assert.ok(yazi.content.length <= 4000 && yazi.content.endsWith('ve 15 şarkı daha'));
+  assert.equal(sarkilar.component.options.length, 25);
+  assert.equal(yerler.component.options.length, 25);
+  assert.deepEqual(yerler.component.options.slice(-2).map((o) => o.value), ['39', 'cikar']);
 });
 
 test('konumCoz: dakika, saat ve saniye yazımları', () => {
