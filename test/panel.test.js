@@ -60,6 +60,12 @@ test('panel: sıra listesi Discord sınırını aşmaz', () => {
   assert.equal(sarkilar.component.options.length, 25);
   assert.equal(yerler.component.options.length, 25);
   assert.deepEqual(yerler.component.options.slice(-2).map((o) => o.value), ['39', 'cikar']);
+
+  // Kart listesi de Discord'un mesaj başına 40 bileşen sınırında kalır.
+  const say = (p) => 1 + (p.components ?? []).reduce((t, c) => t + say(c), 0) + (p.accessory ? 1 : 0);
+  const kartlar = panel.siraKartlari(uzun).components[0].toJSON();
+  assert.ok(say(kartlar) <= 40, String(say(kartlar)));
+  assert.match(kartlar.components.at(-2).content, /ve 30 şarkı daha/);
 });
 
 test('konumCoz: dakika, saat ve saniye yazımları', () => {

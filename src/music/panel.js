@@ -1,6 +1,6 @@
 const {
   ActionRowBuilder, ButtonBuilder, ButtonStyle, ContainerBuilder, LabelBuilder, MediaGalleryBuilder, ModalBuilder,
-  StringSelectMenuBuilder, TextInputBuilder, TextInputStyle,
+  SectionBuilder, StringSelectMenuBuilder, TextInputBuilder, TextInputStyle,
 } = require('discord.js');
 const { AudioPlayerStatus } = require('@discordjs/voice');
 const { duzMetin, govde, metin } = require('./kutu');
@@ -97,6 +97,26 @@ function siraMenusu(queue, id, yaziIpucu) {
     );
 }
 
+const EN_COK_KART = 10; // kart başına 3 bileşen; Discord bir mesajda en çok 40 bileşen kabul eder
+
+// "Sırayı düzenle"nin açtığı, yalnız basana görünen kart listesi: ✖ şarkıyı sıradan çıkarır, alttaki düğme
+// taşıma penceresini açar. `not` son işlemin sonucudur.
+function siraKartlari(queue, not) {
+  const ust = ['### Sıradaki şarkılar', not && `-# ${not}`, queue.length === 0 && 'Sıra boş.'];
+  const kutu = new ContainerBuilder().addTextDisplayComponents(metin(ust.filter(Boolean).join('\n')));
+  queue.slice(0, EN_COK_KART).forEach((t, i) => {
+    const sure = t.duration ? ` (${sureMetni(t.duration)})` : '';
+    kutu.addSectionComponents(
+      new SectionBuilder()
+        .addTextDisplayComponents(metin(`**${i + 1}. ${duzMetin(t.title, 100)}**${sure}\n-# ekleyen: ${duzMetin(t.requestedBy ?? 'bilinmiyor')}`))
+        .setButtonAccessory(buton(`sil:${siraAnahtari(queue, i)}`, null, { emoji: '✖️' }).setStyle(ButtonStyle.Danger))
+    );
+  });
+  if (queue.length > EN_COK_KART) kutu.addTextDisplayComponents(metin(`-# ve ${queue.length - EN_COK_KART} şarkı daha`));
+  if (queue.length > 0) kutu.addActionRowComponents(satir(buton('degistir', 'Sırayı değiştir', { emoji: '↕️' })));
+  return govde(kutu);
+}
+
 const EN_COK_YER = 23; // yer listesi: 23 sıra + "en sona" + "sıradan çıkar" = Discord'un 25 sınırı
 
 // "Sırayı düzenle" düğmesinin açtığı pencere: üstte sıranın kendisi, altında hangi şarkının nereye gideceği.
@@ -171,4 +191,4 @@ function konumPenceresi(state) {
     );
 }
 
-module.exports = { PREFIX, LOOP_ETIKETLERI, build, siteSatiri, konumPenceresi, duzenlePenceresi, konumCoz, duraklatilmis, elapsedSaniye, sureMetni };
+module.exports = { PREFIX, LOOP_ETIKETLERI, build, siteSatiri, konumPenceresi, siraKartlari, duzenlePenceresi, konumCoz, duraklatilmis, elapsedSaniye, sureMetni };
