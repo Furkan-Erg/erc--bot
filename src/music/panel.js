@@ -81,17 +81,53 @@ const satir = (...parcalar) => new ActionRowBuilder().addComponents(...parcalar)
 const siteButonu = () => buton('site', 'Sitede aç', { emoji: '🌐' });
 const siteSatiri = () => satir(siteButonu());
 
-// Değer "sıra numarası:video": liste açıkken sıra değişirse yanlış şarkıya geçilmez (bkz. musicManager.siradanGec).
-function siraMenusu(queue) {
+const siraAnahtari = (queue, yer) => `${yer}:${videoIdOf(queue[yer].url) ?? ''}`;
+
+// Değer "sıra numarası:video": liste açıkken sıra değişirse yanlış şarkıya dokunulmaz (bkz. musicManager.siradaBul).
+function siraMenusu(queue, id, yaziIpucu) {
   return new StringSelectMenuBuilder()
-    .setCustomId(`${PREFIX}sira`)
-    .setPlaceholder('Sıradan bir şarkıya geç')
+    .setCustomId(`${PREFIX}${id}`)
+    .setPlaceholder(yaziIpucu)
     .addOptions(
       queue.slice(0, EN_COK_SECENEK).map((t, i) => ({
         label: `${i + 1}. ${t.title}`.slice(0, 100),
         description: `${t.duration ? `${sureMetni(t.duration)}, ` : ''}ekleyen: ${t.requestedBy ?? 'bilinmiyor'}`.slice(0, 100),
-        value: `${i}:${videoIdOf(t.url) ?? ''}`,
+        value: siraAnahtari(queue, i),
       }))
+    );
+}
+
+// "Sırayı düzenle"de seçilen şarkı için yalnız seçen kişiye görünen pencere. Her düğme şarkının o anki yerini taşır.
+function duzenleMesaji(queue, yer) {
+  const anahtar = siraAnahtari(queue, yer);
+  const son = queue.length - 1;
+  const tasi = (islem, etiket, emoji, kapali) => buton(`tasi:${islem}:${anahtar}`, etiket, { emoji }).setDisabled(kapali);
+  return {
+    content: `**${yer + 1}. ${duzMetin(queue[yer].title)}**\n-# Sırada ${queue.length} şarkı var.`,
+    components: [
+      satir(
+        tasi('bas', 'En başa', '⏫', yer === 0),
+        tasi('yukari', 'Yukarı', '🔼', yer === 0),
+        tasi('asagi', 'Aşağı', '🔽', yer === son),
+        tasi('son', 'Sona', '⏬', yer === son)
+      ),
+      satir(
+        buton(`kacinci:${anahtar}`, 'Kaçıncı sıraya?', { emoji: '🔢' }),
+        buton(`tasi:cikar:${anahtar}`, 'Sıradan çıkar', { emoji: '🗑️' }).setStyle(ButtonStyle.Danger)
+      ),
+    ],
+  };
+}
+
+function kacinciPenceresi(queue, anahtar) {
+  return new ModalBuilder()
+    .setCustomId(`${PREFIX}sirano:${anahtar}`)
+    .setTitle('Kaçıncı sıraya alalım?')
+    .addLabelComponents(
+      new LabelBuilder()
+        .setLabel('Sıra numarası')
+        .setDescription(`1 en başı, ${queue.length} en sonu demek.`)
+        .setTextInputComponent(new TextInputBuilder().setCustomId('no').setStyle(TextInputStyle.Short).setPlaceholder('1').setMaxLength(3))
     );
 }
 
@@ -118,7 +154,12 @@ function build(state) {
     ),
     satir(...altSatir)
   );
-  if (queue.length > 0) kutu.addActionRowComponents(satir(siraMenusu(queue)));
+  if (queue.length > 0) {
+    kutu.addActionRowComponents(
+      satir(siraMenusu(queue, 'sira', 'Sıradan bir şarkıya geç')),
+      satir(siraMenusu(queue, 'duzenle', 'Sırayı düzenle'))
+    );
+  }
   return govde(kutu);
 }
 
@@ -136,4 +177,4 @@ function konumPenceresi(state) {
     );
 }
 
-module.exports = { PREFIX, LOOP_ETIKETLERI, build, siteSatiri, konumPenceresi, konumCoz, duraklatilmis, elapsedSaniye, sureMetni };
+module.exports = { PREFIX, LOOP_ETIKETLERI, build, siteSatiri, konumPenceresi, duzenleMesaji, kacinciPenceresi, konumCoz, duraklatilmis, elapsedSaniye, sureMetni };
