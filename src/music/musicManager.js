@@ -828,21 +828,13 @@ function siradanGec(guildId, sira, videoId) {
   return true;
 }
 
-// Sıradaki bir şarkıyı 0'dan başlayan `hedef` yerine taşır; `hedef` null ise sıradan çıkarır.
-// Şarkının yeni yerini, çıkarıldıysa -1'i, şarkı artık sırada değilse null döner.
-function siraDuzenle(guildId, sira, videoId, hedef) {
+// "Sırayı düzenle"de kaydedilen sırayı yerleştirir; `yeniSira` şimdiki sıradan yenisini üretir.
+function sirayiDegistir(guildId, yeniSira) {
   const state = getState(guildId);
-  if (!state?.current) return null;
-  const yer = siradaBul(state, sira, videoId);
-  if (yer < 0) return null;
-  const [sarki] = state.queue.splice(yer, 1);
-  let yeni = -1;
-  if (hedef !== null) {
-    yeni = Math.max(0, Math.min(hedef, state.queue.length));
-    state.queue.splice(yeni, 0, sarki);
-  }
+  if (!state?.current) return false;
+  state.queue = yeniSira(state.queue);
   refreshPanel(guildId); // ilk sıradaki değiştiyse önceden hazırlanan şarkı da yenilenir
-  return yeni;
+  return true;
 }
 
 // Oynatıcı zaten Idle'sa player.stop() hiçbir olay tetiklemiyor ve bot kanalda asılı kalıyordu;
@@ -1069,9 +1061,8 @@ module.exports = {
   enqueueMany,
   getState,
   skip,
-  siradaBul,
   siradanGec,
-  siraDuzenle,
+  sirayiDegistir,
   stop,
   pause,
   resume,

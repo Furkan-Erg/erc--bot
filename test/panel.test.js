@@ -63,9 +63,10 @@ test('panel: sıra listesi Discord sınırını aşmaz', () => {
 
   // Kart listesi de Discord'un mesaj başına 40 bileşen sınırında kalır.
   const say = (p) => 1 + (p.components ?? []).reduce((t, c) => t + say(c), 0) + (p.accessory ? 1 : 0);
-  const kartlar = panel.siraKartlari(uzun).components[0].toJSON();
+  const kartlar = panel.siraKartlari(require('../src/music/siraTaslagi').ac('g', '7', uzun)).components[0].toJSON();
   assert.ok(say(kartlar) <= 40, String(say(kartlar)));
-  assert.match(kartlar.components.at(-2).content, /ve 30 şarkı daha/);
+  assert.match(kartlar.components[0].content, /Sayfa 1\/7/);
+  assert.ok(kartlar.components.slice(1, -1).every((s) => s.components[2].label.length <= 80));
 });
 
 test('konumCoz: dakika, saat ve saniye yazımları', () => {
