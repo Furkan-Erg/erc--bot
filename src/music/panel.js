@@ -97,37 +97,31 @@ function siraMenusu(queue, id, yaziIpucu) {
     );
 }
 
-// "Sırayı düzenle"de seçilen şarkı için yalnız seçen kişiye görünen pencere. Her düğme şarkının o anki yerini taşır.
-function duzenleMesaji(queue, yer) {
-  const anahtar = siraAnahtari(queue, yer);
-  const son = queue.length - 1;
-  const tasi = (islem, etiket, emoji, kapali) => buton(`tasi:${islem}:${anahtar}`, etiket, { emoji }).setDisabled(kapali);
-  return {
-    content: `**${yer + 1}. ${duzMetin(queue[yer].title)}**\n-# Sırada ${queue.length} şarkı var.`,
-    components: [
-      satir(
-        tasi('bas', 'En başa', '⏫', yer === 0),
-        tasi('yukari', 'Yukarı', '🔼', yer === 0),
-        tasi('asagi', 'Aşağı', '🔽', yer === son),
-        tasi('son', 'Sona', '⏬', yer === son)
-      ),
-      satir(
-        buton(`kacinci:${anahtar}`, 'Kaçıncı sıraya?', { emoji: '🔢' }),
-        buton(`tasi:cikar:${anahtar}`, 'Sıradan çıkar', { emoji: '🗑️' }).setStyle(ButtonStyle.Danger)
-      ),
-    ],
-  };
-}
+const EN_COK_YER = 23; // yer listesi: 23 sıra + "en sona" + "sıradan çıkar" = Discord'un 25 sınırı
 
-function kacinciPenceresi(queue, anahtar) {
+// "Sırayı düzenle" düğmesinin açtığı pencere: üstte sıranın kendisi, altında hangi şarkının nereye gideceği.
+// Şarkı değeri "sıra numarası:video" olduğu için pencere açıkken sıra değişse de doğru şarkı taşınır.
+function duzenlePenceresi(queue) {
+  const gorunen = queue.slice(0, EN_COK_SECENEK);
+  // Ad 100 harfte kesilir: 25 satır Discord'un 4000 harflik yazı sınırına sığar.
+  const liste = gorunen.map((t, i) => `${i + 1}. ${duzMetin(t.title.slice(0, 100))}${t.duration ? ` (${sureMetni(t.duration)})` : ''}`);
+  if (queue.length > gorunen.length) liste.push(`-# ve ${queue.length - gorunen.length} şarkı daha`);
+  const yerler = queue.slice(0, EN_COK_YER).map((_, i) => ({ label: `${i + 1}. sıra`, value: String(i) }));
+  yerler[0].label += ' (en baş)';
+  if (queue.length > EN_COK_YER) yerler.push({ label: `${queue.length}. sıra`, value: String(queue.length - 1) });
+  yerler.at(-1).label += ' (en son)';
+  yerler.push({ label: 'Sıradan çıkar', value: 'cikar', emoji: '🗑️' });
   return new ModalBuilder()
-    .setCustomId(`${PREFIX}sirano:${anahtar}`)
-    .setTitle('Kaçıncı sıraya alalım?')
+    .setCustomId(`${PREFIX}sirala`)
+    .setTitle('Sırayı düzenle')
+    .addTextDisplayComponents(metin(liste.join('\n')))
     .addLabelComponents(
       new LabelBuilder()
-        .setLabel('Sıra numarası')
-        .setDescription(`1 en başı, ${queue.length} en sonu demek.`)
-        .setTextInputComponent(new TextInputBuilder().setCustomId('no').setStyle(TextInputStyle.Short).setPlaceholder('1').setMaxLength(3))
+        .setLabel('Hangi şarkı?')
+        .setStringSelectMenuComponent(siraMenusu(queue, 'sarki', 'Şarkıyı seç').setCustomId('sarki')),
+      new LabelBuilder()
+        .setLabel('Nereye?')
+        .setStringSelectMenuComponent(new StringSelectMenuBuilder().setCustomId('yer').setPlaceholder('Yeni sırasını seç').addOptions(yerler))
     );
 }
 
@@ -157,7 +151,7 @@ function build(state) {
   if (queue.length > 0) {
     kutu.addActionRowComponents(
       satir(siraMenusu(queue, 'sira', 'Sıradan bir şarkıya geç')),
-      satir(siraMenusu(queue, 'duzenle', 'Sırayı düzenle'))
+      satir(buton('duzenle', 'Sırayı düzenle', { emoji: '↕️' }))
     );
   }
   return govde(kutu);
@@ -177,4 +171,4 @@ function konumPenceresi(state) {
     );
 }
 
-module.exports = { PREFIX, LOOP_ETIKETLERI, build, siteSatiri, konumPenceresi, duzenleMesaji, kacinciPenceresi, konumCoz, duraklatilmis, elapsedSaniye, sureMetni };
+module.exports = { PREFIX, LOOP_ETIKETLERI, build, siteSatiri, konumPenceresi, duzenlePenceresi, konumCoz, duraklatilmis, elapsedSaniye, sureMetni };
