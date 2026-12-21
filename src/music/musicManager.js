@@ -809,18 +809,43 @@ function skip(guildId) {
   killStream?.();
 }
 
-// Panelin sıra listesinden seçilen şarkıya geçer, ondan öncekiler atlanır. Liste ekrandayken sıra değişmiş olabilir:
-// numara tutmuyorsa video kimliğiyle aranır, şarkı artık sırada değilse false döner.
+// Panelde seçilen şarkının sıradaki yeri. Liste ekrandayken sıra değişmiş olabilir: numara tutmuyorsa video
+// kimliğiyle aranır, şarkı artık sırada değilse -1 döner.
+function siradaBul(state, sira, videoId) {
+  const ayni = (t) => (ytdlp.videoIdOf(t?.url) ?? '') === videoId;
+  return ayni(state.queue[sira]) ? sira : state.queue.findIndex(ayni);
+}
+
+// Panelin sıra listesinden seçilen şarkıya geçer, ondan öncekiler atlanır. Şarkı artık sırada değilse false döner.
 function siradanGec(guildId, sira, videoId) {
   const state = getState(guildId);
   if (!state?.current) return false;
-  const ayni = (t) => (ytdlp.videoIdOf(t?.url) ?? '') === videoId;
-  const yer = ayni(state.queue[sira]) ? sira : state.queue.findIndex(ayni);
+  const yer = siradaBul(state, sira, videoId);
   if (yer < 0) return false;
   const atlananlar = state.queue.splice(0, yer);
   if (state.loop === 'kuyruk') state.queue.push(...atlananlar); // sıra tekrarında hiçbir şarkı kaybolmaz
   skip(guildId);
   return true;
+}
+
+const SIRA_HEDEFLERI = { bas: () => 0, yukari: (yer) => yer - 1, asagi: (yer) => yer + 1, son: () => Infinity, cikar: () => null };
+
+// Sıradaki bir şarkıyı taşır ya da çıkarır. `islem` SIRA_HEDEFLERI'nden biri ya da 0'dan başlayan yeni yerdir.
+// Şarkının yeni yerini, çıkarıldıysa -1'i, şarkı artık sırada değilse null döner.
+function siraDuzenle(guildId, sira, videoId, islem) {
+  const state = getState(guildId);
+  if (!state?.current) return null;
+  const yer = siradaBul(state, sira, videoId);
+  if (yer < 0) return null;
+  const hedef = typeof islem === 'number' ? islem : SIRA_HEDEFLERI[islem](yer);
+  const [sarki] = state.queue.splice(yer, 1);
+  let yeni = -1;
+  if (hedef !== null) {
+    yeni = Math.max(0, Math.min(hedef, state.queue.length));
+    state.queue.splice(yeni, 0, sarki);
+  }
+  refreshPanel(guildId); // ilk sıradaki değiştiyse önceden hazırlanan şarkı da yenilenir
+  return yeni;
 }
 
 // Oynatıcı zaten Idle'sa player.stop() hiçbir olay tetiklemiyor ve bot kanalda asılı kalıyordu;
@@ -1047,7 +1072,9 @@ module.exports = {
   enqueueMany,
   getState,
   skip,
+  siradaBul,
   siradanGec,
+  siraDuzenle,
   stop,
   pause,
   resume,

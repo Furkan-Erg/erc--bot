@@ -45,6 +45,18 @@ async function konumaGit(interaction, state, videoId) {
   return interaction.followUp({ content: 'O konuma gidilemedi.', ephemeral: true }).catch(() => {});
 }
 
+// "Sırayı düzenle" penceresindeki işlem. `anahtar` "sıra:video"; pencere şarkının yeni yeriyle yenilenir.
+async function siraDuzenle(interaction, state, anahtar, islem) {
+  const [sira, videoId] = anahtar.split(/:(.*)/s);
+  const sarki = state.queue[musicManager.siradaBul(state, Number(sira), videoId)];
+  const yeni = musicManager.siraDuzenle(interaction.guildId, Number(sira), videoId, islem);
+  let yanit;
+  if (yeni === null) yanit = { content: 'O şarkı artık sırada değil.', components: [] };
+  else if (yeni < 0) yanit = { content: `🗑️ **${duzMetin(sarki.title)}** sıradan çıkarıldı.`, components: [] };
+  else yanit = panel.duzenleMesaji(state.queue, yeni);
+  await interaction.update(yanit).catch(() => {});
+}
+
 const panelden = (i) => (i.isButton?.() || i.isStringSelectMenu?.() || i.isModalSubmit?.()) && i.customId.startsWith(panel.PREFIX);
 
 module.exports = {
@@ -79,6 +91,24 @@ module.exports = {
         await konumaGit(interaction, state, aksiyon.slice('konum:'.length));
         return;
       }
+      if (aksiyon.startsWith('tasi:')) {
+        const [islem, anahtar] = aksiyon.slice('tasi:'.length).split(/:(.*)/s);
+        await siraDuzenle(interaction, state, anahtar, islem);
+        return;
+      }
+      if (aksiyon.startsWith('kacinci:')) {
+        await interaction.showModal(panel.kacinciPenceresi(state.queue, aksiyon.slice('kacinci:'.length)));
+        return;
+      }
+      if (aksiyon.startsWith('sirano:')) {
+        const yazi = interaction.fields.getTextInputValue('no').trim();
+        if (!/^\d{1,3}$/.test(yazi) || Number(yazi) < 1) {
+          await uyar(interaction, `Sıra numarası yaz, 1 ile ${state.queue.length} arasında.`);
+          return;
+        }
+        await siraDuzenle(interaction, state, aksiyon.slice('sirano:'.length), Number(yazi) - 1);
+        return;
+      }
       switch (aksiyon) {
         case 'playpause': {
           // Paneli musicManager kendisi güncelliyor; burada sadece tıklamayı onaylıyoruz.
@@ -97,6 +127,17 @@ module.exports = {
             return;
           }
           await interaction.deferUpdate().catch(() => {});
+          return;
+        }
+        case 'duzenle': {
+          const [sira, videoId] = interaction.values[0].split(/:(.*)/s);
+          const yer = musicManager.siradaBul(state, Number(sira), videoId);
+          if (yer < 0) {
+            await uyar(interaction, 'O şarkı artık sırada değil.');
+            return;
+          }
+          await interaction.reply({ ...panel.duzenleMesaji(state.queue, yer), ephemeral: true }).catch(() => {});
+          musicManager.refreshPanel(guildId); // listedeki seçim sıfırlansın, aynı şarkı yeniden seçilebilsin
           return;
         }
         case 'skip': {
