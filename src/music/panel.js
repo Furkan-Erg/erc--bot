@@ -1,11 +1,12 @@
 const {
   ActionRowBuilder, ButtonBuilder, ButtonStyle, ContainerBuilder, LabelBuilder, MediaGalleryBuilder, ModalBuilder,
-  SectionBuilder, StringSelectMenuBuilder, TextInputBuilder, TextInputStyle,
+  StringSelectMenuBuilder, TextInputBuilder, TextInputStyle,
 } = require('discord.js');
 const { AudioPlayerStatus } = require('@discordjs/voice');
 const { duzMetin, govde, metin } = require('./kutu');
 const { ikon } = require('./ikonlar');
 const { videoIdOf } = require('./ytdlp');
+const siraTaslagi = require('./siraTaslagi');
 const site = require('../web/start');
 
 // Buton id'leri "music:" ile başlıyor; interactionCreate bunlara bakarak paneli tanıyor.
@@ -97,31 +98,47 @@ function siraMenusu(queue, id, yaziIpucu) {
     );
 }
 
-const EN_COK_KART = 10; // kart başına 3 bileşen; Discord bir mesajda en çok 40 bileşen kabul eder
-
-// "Sırayı düzenle"nin açtığı, yalnız basana görünen kart listesi: ✖ şarkıyı sıradan çıkarır, alttaki düğme
-// taşıma penceresini açar. `not` son işlemin sonucudur.
-function siraKartlari(queue, not) {
-  const ust = ['### Sıradaki şarkılar', not && `-# ${not}`, queue.length === 0 && 'Sıra boş.'];
+// "Sırayı düzenle"nin açtığı, yalnız basana görünen taslak liste: her şarkı solda oklar, ortada adı, sağda ✖ ile bir
+// satırdır. Düğme kimlikleri "t:taslak:işlem:yer:video"; video tutmazsa (çift tıklama) işlem yapılmaz.
+function siraKartlari(taslak, not) {
+  const { id, sira, sayfa } = taslak;
+  const sayfalar = siraTaslagi.sayfaSayisi(taslak);
+  const bilgi = `Değişiklikler **Kaydet**'e basınca uygulanır.${sayfalar > 1 ? ` Sayfa ${sayfa + 1}/${sayfalar}.` : ''}`;
+  const ust = ['### Sırayı düzenle', not && `-# ${not}`, sira.length === 0 && 'Sıra boş.', `-# ${bilgi}`];
   const kutu = new ContainerBuilder().addTextDisplayComponents(metin(ust.filter(Boolean).join('\n')));
-  queue.slice(0, EN_COK_KART).forEach((t, i) => {
+  const bas = sayfa * siraTaslagi.SAYFA_BOYU;
+  sira.slice(bas, bas + siraTaslagi.SAYFA_BOYU).forEach((t, j) => {
+    const i = bas + j;
+    const d = (islem, kapali) => buton(`t:${id}:${islem}:${siraAnahtari(sira, i)}`).setDisabled(kapali);
     const sure = t.duration ? ` (${sureMetni(t.duration)})` : '';
-    kutu.addSectionComponents(
-      new SectionBuilder()
-        .addTextDisplayComponents(metin(`**${i + 1}. ${duzMetin(t.title, 100)}**${sure}\n-# ekleyen: ${duzMetin(t.requestedBy ?? 'bilinmiyor')}`))
-        .setButtonAccessory(buton(`sil:${siraAnahtari(queue, i)}`, null, { emoji: '✖️' }).setStyle(ButtonStyle.Danger))
+    const onEk = `${i + 1}. `;
+    kutu.addActionRowComponents(
+      satir(
+        d('yukari', i === 0).setEmoji('🔼'),
+        d('asagi', i === sira.length - 1).setEmoji('🔽'),
+        d('ad', false).setLabel(`${onEk}${t.title.slice(0, 80 - onEk.length - sure.length)}${sure}`),
+        d('sil', false).setEmoji('✖️').setStyle(ButtonStyle.Danger)
+      )
     );
   });
-  if (queue.length > EN_COK_KART) kutu.addTextDisplayComponents(metin(`-# ve ${queue.length - EN_COK_KART} şarkı daha`));
-  if (queue.length > 0) kutu.addActionRowComponents(satir(buton('degistir', 'Sırayı değiştir', { emoji: '↕️' })));
-  return govde(kutu);
+  const alt = [
+    buton(`t:${id}:kaydet`, 'Kaydet', { emoji: '✅' }).setStyle(ButtonStyle.Success).setDisabled(!siraTaslagi.degisti(taslak)),
+    buton(`t:${id}:iptal`, 'İptal'),
+  ];
+  if (sayfalar > 1) {
+    alt.push(
+      buton(`t:${id}:sayfa:${sayfa - 1}`, null, { emoji: '◀️' }).setDisabled(sayfa === 0),
+      buton(`t:${id}:sayfa:${sayfa + 1}`, null, { emoji: '▶️' }).setDisabled(sayfa === sayfalar - 1)
+    );
+  }
+  if (sira.length > 1) alt.push(buton(`t:${id}:degistir`, 'Kaçıncı sıraya?', { emoji: '🔢' }));
+  return govde(kutu.addActionRowComponents(satir(...alt)));
 }
 
 const EN_COK_YER = 23; // yer listesi: 23 sıra + "en sona" + "sıradan çıkar" = Discord'un 25 sınırı
 
-// "Sırayı düzenle" düğmesinin açtığı pencere: üstte sıranın kendisi, altında hangi şarkının nereye gideceği.
-// Şarkı değeri "sıra numarası:video" olduğu için pencere açıkken sıra değişse de doğru şarkı taşınır.
-function duzenlePenceresi(queue) {
+// Taslak listedeki "Kaçıncı sıraya?" penceresi: üstte sıranın kendisi, altında hangi şarkının nereye gideceği.
+function duzenlePenceresi(queue, taslakId) {
   const gorunen = queue.slice(0, EN_COK_SECENEK);
   // Ad 100 harfte kesilir: 25 satır Discord'un 4000 harflik yazı sınırına sığar.
   const liste = gorunen.map((t, i) => `${i + 1}. ${duzMetin(t.title.slice(0, 100))}${t.duration ? ` (${sureMetni(t.duration)})` : ''}`);
@@ -132,8 +149,8 @@ function duzenlePenceresi(queue) {
   yerler.at(-1).label += ' (en son)';
   yerler.push({ label: 'Sıradan çıkar', value: 'cikar', emoji: '🗑️' });
   return new ModalBuilder()
-    .setCustomId(`${PREFIX}sirala`)
-    .setTitle('Sırayı düzenle')
+    .setCustomId(`${PREFIX}t:${taslakId}:sirala`)
+    .setTitle('Kaçıncı sıraya?')
     .addTextDisplayComponents(metin(liste.join('\n')))
     .addLabelComponents(
       new LabelBuilder()

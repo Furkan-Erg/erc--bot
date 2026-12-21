@@ -82,78 +82,86 @@ test('müzik komutları yalnız botla aynı ses kanalındakilere açık', async 
   assert.equal(musicManager.getState('g'), undefined);
 });
 
-test('sırayı düzenle: düğme yalnız basana kart listesi açar, ✖ şarkıyı sıradan çıkarır, kartlar yenilenir', async () => {
+test('sırayı düzenle: oklar ve ✖ yalnız taslağı değiştirir, sıra "Kaydet"te değişir, "İptal" dokunmaz', async () => {
   const kanal = kanalAc('k1');
   const { guild, state } = await oturumAc(kanal);
-  state.queue = ['b', 'c', 'd'].map((h) => ({ title: h, url: `https://www.youtube.com/watch?v=${h.repeat(11)}`, duration: 75, requestedBy: 'pyo' }));
-  const { MessageFlags } = require('discord.js');
-  const interactionCreate = require('../src/events/interactionCreate');
-  let mesaj;
-  const islem = (customId) => interactionCreate.execute({
-    customId, guildId: 'g', guild, user: { id: '7' }, member: { voice: { channel: kanal } },
-    isButton: () => true, isStringSelectMenu: () => false, isModalSubmit: () => false,
-    reply: async (p) => (mesaj = p), update: async (p) => (mesaj = p),
-  });
-  const kartlar = () => mesaj.components[0].toJSON().components.filter((p) => p.type === 9);
-  const xIdleri = () => kartlar().map((k) => k.accessory.custom_id);
-
-  await islem('music:duzenle');
-  assert.ok(mesaj.flags & MessageFlags.Ephemeral);
-  assert.equal(kartlar()[1].components[0].content, '**2. c** (1:15)\n-# ekleyen: pyo');
-  assert.deepEqual(xIdleri(), ['music:sil:0:bbbbbbbbbbb', 'music:sil:1:ccccccccccc', 'music:sil:2:ddddddddddd']);
-
-  const eskiX = xIdleri()[1];
-  await islem(eskiX);
-  assert.deepEqual(state.queue.map((t) => t.title), ['b', 'd']);
-  assert.match(mesaj.components[0].toJSON().components[0].content, /c\*\* sıradan çıkarıldı/);
-  assert.deepEqual(xIdleri(), ['music:sil:0:bbbbbbbbbbb', 'music:sil:1:ddddddddddd']);
-  await islem(eskiX); // eski kartın ✖'i başka şarkıyı silmez
-  assert.deepEqual(state.queue.map((t) => t.title), ['b', 'd']);
-  assert.match(mesaj.components[0].toJSON().components[0].content, /artık sırada değil/);
-});
-
-test('sırayı düzenle: "Sırayı değiştir" sırayı gösteren pencere açar, seçilen şarkı seçilen yere taşınır ya da çıkarılır', async () => {
-  const kanal = kanalAc('k1');
-  const { guild, state } = await oturumAc(kanal);
-  const yt = (h) => ({ title: h, url: `https://www.youtube.com/watch?v=${h.repeat(11)}` });
+  const yt = (h) => ({ title: h, url: `https://www.youtube.com/watch?v=${h.repeat(11)}`, duration: 75 });
   state.queue = ['b', 'c', 'd', 'e', 'f'].map(yt);
   const sira = () => state.queue.map((t) => t.title).join('');
+  const { MessageFlags } = require('discord.js');
   const panel = require('../src/music/panel');
   const interactionCreate = require('../src/events/interactionCreate');
+  let mesaj;
   const islem = (customId, ek = {}) => interactionCreate.execute({
-    customId, guildId: 'g', guild, user: { id: '7', username: 'pyo' }, member: { voice: { channel: kanal } },
-    isButton: () => true, isStringSelectMenu: () => false, isModalSubmit: () => false, ...ek,
+    customId, guildId: 'g', guild, user: { id: '7' }, member: { voice: { channel: kanal } },
+    isButton: () => true, isStringSelectMenu: () => false, isModalSubmit: () => false,
+    reply: async (p) => (mesaj = p), update: async (p) => (mesaj = p), deferUpdate: async () => {}, ...ek,
   });
+  const parcalar = () => mesaj.components[0].toJSON().components;
+  const satirlar = () => parcalar().filter((p) => p.type === 1).slice(0, -1).map((s) => s.components);
+  const taslak = () => satirlar().map(([, , ad]) => ad.label.split(' ')[1]).join('');
+  const dugme = (satir, sutun) => satirlar()[satir][sutun].custom_id; // sütun: 0 yukarı, 1 aşağı, 2 ad, 3 ✖
+  const alt = (ad) => parcalar().at(-1).components.find((b) => b.label === ad);
 
-  const sonSatir = panel.build(state).components[0].toJSON().components.at(-1).components;
-  assert.deepEqual(sonSatir.map((b) => b.custom_id), ['music:duzenle']);
+  assert.deepEqual(panel.build(state).components[0].toJSON().components.at(-1).components.map((b) => b.custom_id), ['music:duzenle']);
+  await islem('music:duzenle');
+  assert.ok(mesaj.flags & MessageFlags.Ephemeral);
+  assert.deepEqual(satirlar()[1].map((b) => b.emoji?.name ?? b.label), ['🔼', '🔽', '2. c (1:15)', '✖️']);
+  assert.ok(satirlar()[0][0].disabled && satirlar()[4][1].disabled && alt('Kaydet').disabled);
+
+  // 4. şarkı (e) iki kez yukarı: her tıklama bir sıra. Aynı düğmeye ikinci tıklama (çift tıklama) bir şey yapmaz.
+  const eYukari = dugme(3, 0);
+  await islem(eYukari);
+  await islem(eYukari);
+  assert.equal(taslak(), 'bcedf');
+  await islem(dugme(2, 0));
+  assert.equal(taslak(), 'becdf');
+  await islem(dugme(0, 1)); // b aşağı
+  assert.equal(taslak(), 'ebcdf');
+  await islem(dugme(4, 3)); // f ✖
+  assert.equal(taslak(), 'ebcd');
+  assert.match(parcalar()[0].content, /f\*\* çıkarılacak/);
+  assert.equal(sira(), 'bcdef'); // kaydedilmeden sıra değişmez
+  assert.ok(!alt('Kaydet').disabled);
+
+  // "Kaçıncı sıraya?" penceresi de taslağı değiştirir.
   let pencere;
-  await islem('music:degistir', { showModal: async (m) => (pencere = m.toJSON()) });
-  const [liste, sarkiSec, yerSec] = pencere.components;
-  assert.equal(liste.content, '1. b\n2. c\n3. d\n4. e\n5. f');
-  assert.deepEqual(yerSec.component.options.map((o) => o.label), ['1. sıra (en baş)', '2. sıra', '3. sıra', '4. sıra', '5. sıra (en son)', 'Sıradan çıkar']);
+  await islem(alt('Kaçıncı sıraya?').custom_id, { showModal: async (m) => (pencere = m.toJSON()) });
+  assert.equal(pencere.components[0].content, '1. e (1:15)\n2. b (1:15)\n3. c (1:15)\n4. d (1:15)');
+  const sec = pencere.components[1].component.options[3].value; // d
+  await islem(pencere.custom_id, { isButton: () => false, isModalSubmit: () => true, fields: { getStringSelectValues: (id) => [id === 'sarki' ? sec : '0'] } });
+  assert.equal(taslak(), 'debc');
 
-  // Pencereden gönderilen seçim; şarkı değeri pencere açılırkenki listeden gelir.
-  const gonder = async (sarkiNo, yer) => {
-    let yanit;
-    await islem(pencere.custom_id, {
-      isButton: () => false, isModalSubmit: () => true, update: async (p) => (yanit = p),
-      fields: { getStringSelectValues: (id) => [id === 'sarki' ? sarkiSec.component.options[sarkiNo - 1].value : yer] },
-    });
-    return yanit.components[0].toJSON().components[0].content; // kartların üstündeki sonuç notu
-  };
-  assert.match(await gonder(4, '0'), /e\*\* 1\. sıraya alındı/); // 4. şarkı en başa
-  assert.equal(sira(), 'ebcdf');
-  // Pencere eskidi: listedeki 1. şarkı (b) artık 2. sırada, numara tutmayınca şarkı kimliğiyle bulunur.
-  await gonder(1, '4');
-  assert.equal(sira(), 'ecdfb');
-  await gonder(2, '0');
-  assert.equal(sira(), 'cedfb');
+  // Liste açıkken biri şarkı ekledi, e çaldı: kaydedince eklenen sona kalır, çalınan geri gelmez.
+  state.queue = state.queue.filter((t) => t.title !== 'e');
+  state.queue.push(yt('g'));
+  await islem(alt('Kaydet').custom_id);
+  assert.equal(sira(), 'dbcg');
+  assert.match(parcalar()[0].content, /Sıra kaydedildi/);
 
-  assert.match(await gonder(5, 'cikar'), /f\*\* sıradan çıkarıldı/);
-  assert.equal(sira(), 'cedb');
-  assert.match(await gonder(5, '0'), /artık sırada değil/);
-  assert.equal(sira(), 'cedb');
+  // Yeni liste, değişiklik, İptal: sıra aynı kalır; kapanan listenin düğmeleri artık bir şey yapmaz.
+  await islem('music:duzenle');
+  const dAsagi = dugme(0, 1);
+  await islem(dAsagi);
+  await islem(alt('İptal').custom_id);
+  assert.equal(sira(), 'dbcg');
+  await islem(dAsagi);
+  assert.equal(sira(), 'dbcg');
+  assert.match(parcalar()[0].content, /eskidi/);
+});
+
+test('sırayı düzenle: uzun sıra sayfalara bölünür, taşınan şarkıyı sayfa izler', () => {
+  const siraTaslagi = require('../src/music/siraTaslagi');
+  const sarkilar = Array.from({ length: 14 }, (_, i) => ({ title: `s${i + 1}` }));
+  const taslak = siraTaslagi.ac('g', '9', sarkilar);
+  assert.equal(siraTaslagi.sayfaSayisi(taslak), 3);
+  siraTaslagi.tasi(taslak, 6, 5); // 7. şarkı yukarı: 1. sayfaya geçer, sayfa onu gösterir
+  assert.equal(taslak.sayfa, 0);
+  siraTaslagi.tasi(taslak, 5, 99); // sınır dışı: en sona
+  assert.equal(taslak.sira.at(-1).title, 's7');
+  assert.equal(taslak.sayfa, 2);
+  for (let i = 0; i < 2; i++) siraTaslagi.sil(taslak, 13 - i);
+  assert.equal(taslak.sayfa, 1); // son sayfa boşalınca bir önceki
 });
 
 test('bot başka kanala taşınınca kayıtlı kanal güncellenir', async () => {

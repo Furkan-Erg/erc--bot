@@ -2,7 +2,8 @@ const { AudioPlayerStatus } = require('@discordjs/voice');
 const logger = require('../utils/logger');
 const musicManager = require('../music/musicManager');
 const panel = require('../music/panel');
-const { duzMetin } = require('../music/kutu');
+const { duzMetin, notKutusu } = require('../music/kutu');
+const siraTaslagi = require('../music/siraTaslagi');
 const { videoIdOf } = require('../music/ytdlp');
 const site = require('../web/start');
 const help = require('../commands/utility/help');
@@ -45,18 +46,56 @@ async function konumaGit(interaction, state, videoId) {
   return interaction.followUp({ content: 'O konuma gidilemedi.', ephemeral: true }).catch(() => {});
 }
 
-// Kartlardan ya da taşıma penceresinden gelen işlemi yapar, kartları sonucu yazarak yeniler.
-// `anahtar` "sıra:video", `hedef` 0'dan başlayan yer ya da çıkarmak için null.
-async function siraDuzenle(interaction, state, anahtar, hedef) {
-  const [sira, videoId] = anahtar.split(/:(.*)/s);
-  const sarki = state.queue[musicManager.siradaBul(state, Number(sira), videoId)];
-  const yeni = musicManager.siraDuzenle(interaction.guildId, Number(sira), videoId, hedef);
-  let not = 'O şarkı artık sırada değil.';
-  if (yeni !== null) {
-    const ad = `**${duzMetin(sarki.title, 100)}**`;
-    not = yeni < 0 ? `🗑️ ${ad} sıradan çıkarıldı.` : `↕️ ${ad} ${yeni + 1}. sıraya alındı.`;
+// "Sırayı düzenle" taslağındaki düğmeler ve "Kaçıncı sıraya?" penceresi. `parca` "taslak:işlem[:yer:video]".
+// Sıra yalnız "Kaydet"te değişir; öteki işlemler taslağı değiştirip listeyi yeniler.
+async function taslakIslemi(interaction, parca) {
+  const [id, islem, sayi, videoId] = parca.split(':');
+  const { guildId, user } = interaction;
+  const taslak = siraTaslagi.bul(guildId, user.id, id);
+  const yenile = (icerik) => interaction.update(icerik).catch(() => {});
+  if (!taslak) return yenile(notKutusu('Bu liste eskidi. Panelden **Sırayı düzenle** ile yeniden aç.'));
+
+  // Satır düğmesi yazıldığı andaki şarkıyı taşır; arada liste değiştiyse (çift tıklama) bir şey yapılmaz.
+  const yer = Number(sayi);
+  const ayniSarki = (sira, vid) => taslak.sira[sira] && (videoIdOf(taslak.sira[sira].url) ?? '') === vid;
+  let not;
+  switch (islem) {
+    case 'yukari':
+    case 'asagi':
+      if (ayniSarki(yer, videoId)) siraTaslagi.tasi(taslak, yer, islem === 'yukari' ? yer - 1 : yer + 1);
+      break;
+    case 'sil':
+      if (ayniSarki(yer, videoId)) {
+        not = `🗑️ **${duzMetin(taslak.sira[yer].title, 100)}** çıkarılacak.`;
+        siraTaslagi.sil(taslak, yer);
+      }
+      break;
+    case 'ad':
+      return interaction.deferUpdate().catch(() => {});
+    case 'sayfa':
+      taslak.sayfa = Math.max(0, Math.min(yer, siraTaslagi.sayfaSayisi(taslak) - 1));
+      break;
+    case 'degistir':
+      return interaction.showModal(panel.duzenlePenceresi(taslak.sira, id));
+    case 'sirala': {
+      const [sira, vid] = interaction.fields.getStringSelectValues('sarki')[0].split(':');
+      const hedef = interaction.fields.getStringSelectValues('yer')[0];
+      if (!ayniSarki(Number(sira), vid)) break;
+      if (hedef === 'cikar') siraTaslagi.sil(taslak, Number(sira));
+      else siraTaslagi.tasi(taslak, Number(sira), Number(hedef));
+      break;
+    }
+    case 'kaydet':
+      siraTaslagi.kapat(guildId, user.id);
+      musicManager.sirayiDegistir(guildId, (queue) => siraTaslagi.uygula(taslak, queue));
+      return yenile(notKutusu('✅ Sıra kaydedildi.'));
+    case 'iptal':
+      siraTaslagi.kapat(guildId, user.id);
+      return yenile(notKutusu('Değişiklikler iptal edildi, sıra aynı kaldı.'));
+    default:
+      break;
   }
-  await interaction.update(panel.siraKartlari(state.queue, not)).catch(() => {});
+  return yenile(panel.siraKartlari(taslak, not));
 }
 
 const panelden = (i) => (i.isButton?.() || i.isStringSelectMenu?.() || i.isModalSubmit?.()) && i.customId.startsWith(panel.PREFIX);
@@ -93,8 +132,8 @@ module.exports = {
         await konumaGit(interaction, state, aksiyon.slice('konum:'.length));
         return;
       }
-      if (aksiyon.startsWith('sil:')) {
-        await siraDuzenle(interaction, state, aksiyon.slice('sil:'.length), null);
+      if (aksiyon.startsWith('t:')) {
+        await taslakIslemi(interaction, aksiyon.slice('t:'.length));
         return;
       }
       switch (aksiyon) {
@@ -118,18 +157,8 @@ module.exports = {
           return;
         }
         case 'duzenle': {
-          const kartlar = panel.siraKartlari(state.queue);
+          const kartlar = panel.siraKartlari(siraTaslagi.ac(guildId, interaction.user.id, state.queue));
           await interaction.reply({ ...kartlar, flags: kartlar.flags | MessageFlags.Ephemeral }).catch(() => {});
-          return;
-        }
-        case 'degistir':
-          if (state.queue.length === 0) await interaction.update(panel.siraKartlari(state.queue)).catch(() => {});
-          else await interaction.showModal(panel.duzenlePenceresi(state.queue));
-          return;
-        case 'sirala': {
-          const yer = interaction.fields.getStringSelectValues('yer')[0];
-          const anahtar = interaction.fields.getStringSelectValues('sarki')[0];
-          await siraDuzenle(interaction, state, anahtar, yer === 'cikar' ? null : Number(yer));
           return;
         }
         case 'skip': {
